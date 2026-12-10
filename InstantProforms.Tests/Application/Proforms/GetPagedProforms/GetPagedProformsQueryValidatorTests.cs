@@ -34,4 +34,21 @@ public sealed class GetPagedProformsQueryValidatorTests
 
         Assert.True(result.IsValid);
     }
+
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(51, false)]
+    public void Validate_AppliesNumberLengthLimitAfterTrimming(int length, bool isValid)
+    {
+        var validator = new GetPagedProformsQueryValidator();
+
+        var result = validator.Validate(new GetPagedProformsQuery(
+            Number: $" {new string('A', length)} "));
+
+        Assert.Equal(isValid, result.IsValid);
+        if (!isValid)
+        {
+            Assert.Contains(result.Errors, error => error.PropertyName == nameof(GetPagedProformsQuery.Number));
+        }
+    }
 }

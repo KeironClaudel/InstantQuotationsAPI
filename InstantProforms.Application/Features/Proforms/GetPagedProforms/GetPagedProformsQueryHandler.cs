@@ -46,6 +46,7 @@ public sealed class GetPagedProformsQueryHandler
                 request.Status,
                 issuedFromUtc,
                 issuedToUtc,
+                request.Number,
                 cancellationToken);
 
         return new GetPagedProformsResponse(

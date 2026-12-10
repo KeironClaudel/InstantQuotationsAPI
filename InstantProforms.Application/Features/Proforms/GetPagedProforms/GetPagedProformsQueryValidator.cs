@@ -22,6 +22,10 @@ public sealed class GetPagedProformsQueryValidator : AbstractValidator<GetPagedP
         RuleFor(x => x.ClientName)
             .MaximumLength(200);
 
+        RuleFor(x => x.Number)
+            .Must(number => number is null || number.Trim().Length <= 50)
+            .WithMessage("The quotation number filter must be 50 characters or fewer.");
+
         RuleFor(x => x.ToDate)
             .GreaterThanOrEqualTo(x => x.FromDate!.Value)
             .When(x => x.FromDate.HasValue && x.ToDate.HasValue);

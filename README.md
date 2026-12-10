@@ -219,7 +219,7 @@ Frontend local permitido por CORS:
 ### Quotations (compatible `/api/proforms`)
 
 - `POST /api/proforms`
-- `GET /api/proforms`
+- `GET /api/proforms` admite `number` para buscar por número completo o por fragmento, sin distinguir mayúsculas y minúsculas. Por ejemplo, `GET /api/proforms?number=2026200`. La búsqueda se aplica antes de paginar y se puede combinar con `clientName`, `status`, `fromDate` y `toDate`.
 - `GET /api/proforms/{id}`
 - `PATCH /api/proforms/{id}/status`
 - `GET /api/proforms/{id}/pdf`

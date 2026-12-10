@@ -75,6 +75,7 @@ public sealed class ProformsController : ControllerBase
     /// <param name="status">The optional status filter.</param>
     /// <param name="fromDate">The optional issue date lower bound.</param>
     /// <param name="toDate">The optional issue date upper bound.</param>
+    /// <param name="number">The optional quotation number or fragment.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A paginated list of Proforms.</returns>
     [HttpGet]
@@ -86,10 +87,11 @@ public sealed class ProformsController : ControllerBase
         [FromQuery] ProformStatus? status = null,
         [FromQuery] DateOnly? fromDate = null,
         [FromQuery] DateOnly? toDate = null,
+        [FromQuery] string? number = null,
         CancellationToken cancellationToken = default)
     {
         var response = await _sender.Send(
-            new GetPagedProformsQuery(page, pageSize, clientName, status, fromDate, toDate),
+            new GetPagedProformsQuery(page, pageSize, clientName, status, fromDate, toDate, number),
             cancellationToken);
 
         return Ok(response);

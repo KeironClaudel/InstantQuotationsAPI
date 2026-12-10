@@ -12,4 +12,5 @@ public sealed record GetPagedProformsQuery(
     string? ClientName = null,
     ProformStatus? Status = null,
     DateOnly? FromDate = null,
-    DateOnly? ToDate = null) : IRequest<GetPagedProformsResponse>;
+    DateOnly? ToDate = null,
+    string? Number = null) : IRequest<GetPagedProformsResponse>;

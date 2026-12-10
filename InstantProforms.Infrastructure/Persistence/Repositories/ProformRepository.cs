@@ -80,6 +80,7 @@ public sealed class ProformRepository : IProformRepository
         ProformStatus? status,
         DateTime? issuedFromUtc,
         DateTime? issuedToUtc,
+        string? number,
         CancellationToken cancellationToken)
     {
         var query = BuildFilteredQuery(
@@ -87,7 +88,8 @@ public sealed class ProformRepository : IProformRepository
                 clientName,
                 status,
                 issuedFromUtc,
-                issuedToUtc)
+                issuedToUtc,
+                number)
             .AsNoTracking();
 
         var totalCount = await query.CountAsync(cancellationToken);
@@ -111,7 +113,8 @@ public sealed class ProformRepository : IProformRepository
         string? clientName,
         ProformStatus? status,
         DateTime? issuedFromUtc,
-        DateTime? issuedToUtc)
+        DateTime? issuedToUtc,
+        string? number)
     {
         var query = _context.Proforms
             .Where(x => x.CompanyId == companyId);
@@ -120,6 +123,12 @@ public sealed class ProformRepository : IProformRepository
         {
             var normalizedClientName = clientName.Trim().ToLowerInvariant();
             query = query.Where(x => x.ClientName.ToLower().Contains(normalizedClientName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(number))
+        {
+            var normalizedNumber = number.Trim().ToUpperInvariant();
+            query = query.Where(x => x.Number.ToUpper().Contains(normalizedNumber));
         }
 
         if (status is not null)

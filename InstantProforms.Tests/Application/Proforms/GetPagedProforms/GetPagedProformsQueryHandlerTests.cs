@@ -10,8 +10,10 @@ namespace InstantProforms.Tests.Application.Proforms.GetPagedProforms;
 
 public sealed class GetPagedProformsQueryHandlerTests
 {
-    [Fact]
-    public async Task Handle_PassesFiltersAndPaginationToRepository()
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" eco2026 ")]
+    public async Task Handle_PassesFiltersAndPaginationToRepository(string? number)
     {
         var companyId = Guid.NewGuid();
         var expectedItems = Array.Empty<Proform>();
@@ -26,6 +28,7 @@ public sealed class GetPagedProformsQueryHandlerTests
                 ProformStatus.Sent,
                 new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc),
                 new DateTime(2026, 5, 10, 23, 59, 59, 999, DateTimeKind.Utc).AddTicks(9999),
+                number,
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((expectedItems, 0));
 
@@ -47,7 +50,8 @@ public sealed class GetPagedProformsQueryHandlerTests
                 ClientName: "claudel",
                 Status: ProformStatus.Sent,
                 FromDate: new DateOnly(2026, 5, 1),
-                ToDate: new DateOnly(2026, 5, 10)),
+                ToDate: new DateOnly(2026, 5, 10),
+                Number: number),
             CancellationToken.None);
 
         Assert.Empty(response.Items);

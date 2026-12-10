@@ -51,6 +51,7 @@ public interface IProformRepository
     /// <param name="status">Optional status filter.</param>
     /// <param name="issuedFromUtc">Optional issued-at lower bound in UTC.</param>
     /// <param name="issuedToUtc">Optional issued-at upper bound in UTC.</param>
+    /// <param name="number">Optional quotation number or fragment.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A tuple containing items and total count.</returns>
     Task<(IReadOnlyList<Proform> Items, int TotalCount)> GetPagedAsync(
@@ -61,5 +62,6 @@ public interface IProformRepository
         ProformStatus? status,
         DateTime? issuedFromUtc,
         DateTime? issuedToUtc,
+        string? number,
         CancellationToken cancellationToken);
 }

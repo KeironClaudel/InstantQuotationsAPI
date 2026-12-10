@@ -56,7 +56,7 @@ public sealed class GlobalExceptionHandlerMiddlewareTests
     public async Task InvokeAsync_WithSafeInvalidOperationException_ReturnsOriginalMessage()
     {
         var middleware = new GlobalExceptionHandlerMiddleware(
-            _ => throw new InvalidOperationException("Proform was not found."),
+            _ => throw new InvalidOperationException("Quotation was not found."),
             NullLogger<GlobalExceptionHandlerMiddleware>.Instance,
             new FakeHostEnvironment());
 
@@ -70,7 +70,7 @@ public sealed class GlobalExceptionHandlerMiddlewareTests
 
         using var document = await JsonDocument.ParseAsync(context.Response.Body);
         Assert.Equal("Bad request", document.RootElement.GetProperty("title").GetString());
-        Assert.Equal("Proform was not found.", document.RootElement.GetProperty("detail").GetString());
+        Assert.Equal("Quotation was not found.", document.RootElement.GetProperty("detail").GetString());
     }
 
     [Fact]
