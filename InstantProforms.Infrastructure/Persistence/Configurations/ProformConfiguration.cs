@@ -16,6 +16,8 @@ public sealed class ProformConfiguration : IEntityTypeConfiguration<Proform>
 
         builder.HasKey(x => x.Id);
 
+        builder.Property(x => x.UpdatedAtUtc).IsConcurrencyToken();
+
         builder.Property(x => x.Number)
             .HasMaxLength(50)
             .IsRequired();

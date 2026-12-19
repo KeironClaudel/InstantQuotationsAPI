@@ -29,4 +29,5 @@ public sealed record CreateProformCommand(
 public sealed record CreateProformItemModel(
     string Description,
     decimal Quantity,
-    decimal UnitPrice);
+    decimal UnitPrice,
+    Guid? Id = null);

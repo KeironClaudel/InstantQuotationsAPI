@@ -7,6 +7,7 @@ using InstantProforms.Application.Features.Proforms.GetPagedProforms;
 using InstantProforms.Application.Features.Proforms.GetProformById;
 using InstantProforms.Application.Features.Proforms.RevokeProformShareLink;
 using InstantProforms.Application.Features.Proforms.SendProformByEmail;
+using InstantProforms.Application.Features.Proforms.UpdateProform;
 using InstantProforms.Application.Features.Proforms.UpdateProformStatus;
 using InstantProforms.Domain.Enums;
 using MediatR;
@@ -48,6 +49,19 @@ public sealed class ProformsController : ControllerBase
     {
         var response = await _sender.Send(request.ToCommand(), cancellationToken);
         return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    /// <summary>Replaces the editable fields and saves the quotation as a draft.</summary>
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType(typeof(CreateProformResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<CreateProformResponse>> Update(
+        Guid id, [FromBody] UpdateProformRequest request, CancellationToken cancellationToken)
+    {
+        var command = new UpdateProformCommand(id, request.Version, request.Quotation.ToCommand(preserveItemIds: true));
+        var response = await _sender.Send(command, cancellationToken);
+        return response is null ? NotFound() : Ok(response);
     }
 
     /// <summary>

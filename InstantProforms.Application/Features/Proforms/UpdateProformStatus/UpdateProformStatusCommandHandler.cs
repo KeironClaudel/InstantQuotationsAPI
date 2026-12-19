@@ -45,7 +45,7 @@ public sealed class UpdateProformStatusCommandHandler
             throw new InvalidOperationException("Quotation was not found.");
         }
 
-        if (!Enum.TryParse<ProformStatus>(request.Status, true, out var newStatus))
+        if (!Enum.TryParse<ProformStatus>(request.Status, true, out var newStatus) || !Enum.IsDefined(newStatus))
         {
             throw new InvalidOperationException("Invalid quotation status.");
         }

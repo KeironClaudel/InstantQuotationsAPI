@@ -74,6 +74,7 @@ public sealed class GetProformByIdQueryHandler
                         x.UnitPrice,
                         x.Total,
                         x.SortOrder))
-                    .ToList());
+                    .ToList(),
+                proform.UpdatedAtUtc ?? proform.CreatedAtUtc);
     }
 }

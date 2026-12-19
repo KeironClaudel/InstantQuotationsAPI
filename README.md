@@ -220,7 +220,10 @@ Frontend local permitido por CORS:
 
 - `POST /api/proforms`
 - `GET /api/proforms` admite `number` para buscar por número completo o por fragmento, sin distinguir mayúsculas y minúsculas. Por ejemplo, `GET /api/proforms?number=2026200`. La búsqueda se aplica antes de paginar y se puede combinar con `clientName`, `status`, `fromDate` y `toDate`.
-- `GET /api/proforms/{id}`
+- `GET /api/proforms/{id}` devuelve el detalle y la marca de versión `version`.
+- `PUT /api/proforms/{id}` recibe `{ "version": "...", "quotation": { ... } }`. Reenvía la versión del detalle sin redondearla. En `quotation` envía el formulario completo de creación con nombre del cliente y moneda. Incluye el `id` de cada partida existente que se conserva. Las nuevas se envían sin `id`, las omitidas se eliminan y el orden de la lista define el orden del documento.
+  - Permite editar `Draft`, `Rejected`, `Expired` y `Cancelled`. Guarda como `Draft`, conserva número, fecha de emisión y porcentaje de impuesto, y recalcula los totales. Los enlaces públicos activos reflejan la última versión guardada.
+  - Responde `409` si la versión cambió o el estado es `Sent` o `Accepted`. En estos dos estados hay que cambiar primero el estado con `PATCH` y volver a consultar el detalle. Una cotización inexistente o de otra empresa devuelve `404` al intentar editarla.
 - `PATCH /api/proforms/{id}/status`
 - `GET /api/proforms/{id}/pdf`
 - `POST /api/proforms/{id}/send-email`

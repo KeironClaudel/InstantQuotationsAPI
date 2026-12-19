@@ -1,8 +1,6 @@
 using InstantProforms.Application.Common.Interfaces;
 using InstantProforms.Application.Common.Interfaces.Persistence;
-using InstantProforms.Application.Common.Security;
 using InstantProforms.Domain.Entities;
-using InstantProforms.Domain.Enums;
 using MediatR;
 
 namespace InstantProforms.Application.Features.Proforms.CreateProform;
@@ -76,91 +74,20 @@ public sealed class CreateProformCommandHandler
             settings.ProformPrefix,
             prefixAnchorYear,
             utcNow.Year);
-        var proformId = Guid.NewGuid();
-
-        var items = request.Items
-            .Select((item, index) =>
-            {
-                var lineTotal = decimal.Round(item.Quantity * item.UnitPrice, 2);
-
-                return new ProformItem
-                {
-                    Id = Guid.NewGuid(),
-                    ProformId = proformId,
-                    Description = item.Description,
-                    Quantity = item.Quantity,
-                    UnitPrice = item.UnitPrice,
-                    Total = lineTotal,
-                    SortOrder = index + 1,
-                    CreatedAtUtc = utcNow
-                };
-            })
-            .ToList();
-
-        var subtotal = items.Sum(x => x.Total);
-        var taxPercentage = settings.TaxPercentage;
-        var taxAmount = decimal.Round(subtotal * (taxPercentage / 100m), 2);
-        var total = subtotal + taxAmount;
-
-        var clientName = string.IsNullOrWhiteSpace(request.ClientName) ? selectedClient?.Name : request.ClientName.Trim();
-        var clientEmail = string.IsNullOrWhiteSpace(request.ClientEmail) ? selectedClient?.Email : request.ClientEmail.Trim();
-        var clientPhone = string.IsNullOrWhiteSpace(request.ClientPhone) ? selectedClient?.Phone : request.ClientPhone.Trim();
-        var clientIdentificationType = request.ClientIdentificationType ?? selectedClient?.IdentificationType;
-        var clientIdentificationNumber = string.IsNullOrWhiteSpace(request.ClientIdentificationNumber)
-            ? selectedClient?.IdentificationNumber
-            : SensitiveValueNormalizer.NormalizeIdentificationNumber(request.ClientIdentificationNumber);
-        var resolvedLocation = !string.IsNullOrWhiteSpace(request.Location)
-            ? request.Location.Trim()
-            : string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
-        var resolvedCurrency = request.Currency ?? ProformCurrency.Colones;
-
         var proform = new Proform
         {
-            Id = proformId,
+            Id = Guid.NewGuid(),
             CompanyId = companyId,
             Number = nextNumber,
-            ClientId = selectedClient?.Id,
-            Currency = resolvedCurrency,
-            Status = ProformStatus.Draft,
-            ClientName = clientName ?? string.Empty,
-            ClientEmail = clientEmail,
-            ClientPhone = clientPhone,
-            ClientIdentificationType = clientIdentificationType,
-            ClientIdentificationNumberEncrypted = ProtectOrNull(clientIdentificationNumber),
-            ClientIdentificationNumber = clientIdentificationNumber,
-            Location = resolvedLocation,
-            InternalNotes = string.IsNullOrWhiteSpace(request.InternalNotes) ? null : request.InternalNotes.Trim(),
-            ServiceDescription = string.IsNullOrWhiteSpace(request.ServiceDescription) ? null : request.ServiceDescription.Trim(),
-            ScopeOfWork = string.IsNullOrWhiteSpace(request.ScopeOfWork) ? null : request.ScopeOfWork.Trim(),
-            ServiceConditions = string.IsNullOrWhiteSpace(request.ServiceConditions) ? null : request.ServiceConditions.Trim(),
-            PaymentConditions = string.IsNullOrWhiteSpace(request.PaymentConditions) ? null : request.PaymentConditions.Trim(),
             IssuedAtUtc = utcNow,
-            Subtotal = subtotal,
-            TaxPercentage = taxPercentage,
-            TaxAmount = taxAmount,
-            Total = total,
             CreatedAtUtc = utcNow,
-            Items = items
+            TaxPercentage = settings.TaxPercentage
         };
+        ProformWriter.Apply(proform, request, _secretProtector, utcNow, selectedClient);
 
         await _unitOfWork.Proforms.AddAsync(proform, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new CreateProformResponse(
-            proform.Id,
-            proform.Number,
-            proform.Currency.ToString(),
-            proform.Status.ToString(),
-            proform.Subtotal,
-            proform.TaxPercentage,
-            proform.TaxAmount,
-            proform.Total);
-    }
-
-    private string? ProtectOrNull(string? value)
-    {
-        return string.IsNullOrWhiteSpace(value)
-            ? null
-            : _secretProtector.Protect(value);
+        return ProformWriter.ToResponse(proform);
     }
 }

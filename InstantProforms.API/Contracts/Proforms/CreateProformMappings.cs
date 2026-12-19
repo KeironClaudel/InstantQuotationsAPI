@@ -12,9 +12,15 @@ public static class CreateProformMappings
     /// Converts an HTTP request into an application command.
     /// </summary>
     /// <param name="request">The HTTP request.</param>
+    /// <param name="preserveItemIds">Only an update can reference existing line items.</param>
     /// <returns>The application command.</returns>
-    public static CreateProformCommand ToCommand(this CreateProformRequest request)
+    public static CreateProformCommand ToCommand(this CreateProformRequest request, bool preserveItemIds = false)
     {
+        if (request.Items is null || request.Items.Any(item => item is null))
+        {
+            throw new FluentValidation.ValidationException([new("Items", "Quotation items must not be null.")]);
+        }
+
         return new CreateProformCommand(
             request.ClientId,
             request.ClientName,
@@ -34,7 +40,8 @@ public static class CreateProformMappings
                 .Select(x => new CreateProformItemModel(
                     x.Description,
                     x.Quantity,
-                    x.UnitPrice))
+                    x.UnitPrice,
+                    preserveItemIds ? x.Id : null))
                 .ToList());
     }
 
@@ -45,7 +52,7 @@ public static class CreateProformMappings
             return null;
         }
 
-        if (Enum.TryParse<ClientIdentificationType>(value.Trim(), ignoreCase: true, out var parsed))
+        if (Enum.TryParse<ClientIdentificationType>(value.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
         {
             return parsed;
         }
@@ -60,7 +67,7 @@ public static class CreateProformMappings
             return null;
         }
 
-        if (Enum.TryParse<ProformCurrency>(value.Trim(), ignoreCase: true, out var parsed))
+        if (Enum.TryParse<ProformCurrency>(value.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
         {
             return parsed;
         }

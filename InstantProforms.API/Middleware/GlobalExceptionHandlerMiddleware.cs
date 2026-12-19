@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.Json;
 using FluentValidation;
 using InstantProforms.Application.Common.Exceptions;
+using InstantProforms.Application.Features.Proforms.UpdateProform;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 
 namespace InstantProforms.Api.Middleware;
@@ -95,6 +97,15 @@ public sealed class GlobalExceptionHandlerMiddleware
 
         switch (exception)
         {
+            case ProformConflictException:
+            case DbUpdateConcurrencyException:
+                problem.Title = "Conflict";
+                problem.Status = StatusCodes.Status409Conflict;
+                problem.Detail = exception is ProformConflictException
+                    ? exception.Message
+                    : "The record has changed. Reload it before editing.";
+                break;
+
             case ValidationException validationException:
                 problem.Title = "Validation error";
                 problem.Status = StatusCodes.Status400BadRequest;

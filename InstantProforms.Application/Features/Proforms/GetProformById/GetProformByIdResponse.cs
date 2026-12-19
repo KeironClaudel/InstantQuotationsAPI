@@ -26,7 +26,8 @@ public sealed record GetProformByIdResponse(
     decimal TaxPercentage,
     decimal TaxAmount,
     decimal Total,
-    IReadOnlyCollection<GetProformByIdItemResponse> Items);
+    IReadOnlyCollection<GetProformByIdItemResponse> Items,
+    DateTime Version);
 
 /// <summary>
 /// Represents a proform item detail.
