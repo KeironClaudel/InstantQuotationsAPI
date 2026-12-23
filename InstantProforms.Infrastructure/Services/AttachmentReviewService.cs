@@ -1,4 +1,5 @@
 using InstantProforms.Application.Common.Interfaces;
+using InstantProforms.Domain.Common;
 using InstantProforms.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,13 +16,34 @@ public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReview
             where id={id} and company_id={companyId} and status in ('review','kept','pending')
             """).SingleOrDefaultAsync(ct);
 
-    public Task<ReviewPage> ListCompanyAsync(Guid companyId, int page, CancellationToken ct) =>
-        ListCoreAsync(companyId, false, page, ct);
+    public Task<bool> IsActiveOwnerAsync(Guid userId, Guid companyId, CancellationToken ct) =>
+        db.Users.AnyAsync(u => u.Id == userId && u.CompanyId == companyId && u.IsActive && u.Company.IsActive
+            && u.RoleId == RoleIds.Owner && u.Role.IsActive, ct);
+
+    // Lock the current membership for the duration of the decision. The existing function
+    // also locks the case and rechecks references, version, status and the seven-day wait.
+    public Task<bool> ApproveCompanyAsync(Guid companyId, Guid id, Guid actor, CancellationToken ct) =>
+        db.Database.SqlQuery<bool>($"""
+            select case when exists (
+                select 1 from public."Users" u
+                join public."Companies" c on c."Id"=u."CompanyId"
+                join public."Roles" r on r."Id"=u."RoleId"
+                where u."Id"={actor} and c."Id"={companyId} and r."Id"={RoleIds.Owner}
+                  and u."IsActive" and c."IsActive" and r."IsActive"
+                for share of u,c,r
+            ) and exists (
+                select 1 from attachment_ops.review
+                where id={id} and company_id={companyId} and status='review' and eligible_at<=now()
+            ) then attachment_ops.decide({id},'approve',{actor}) else false end as "Value"
+            """).SingleAsync(ct);
+
+    public Task<ReviewPage> ListCompanyAsync(Guid companyId, bool isOwner, int page, CancellationToken ct) =>
+        ListCoreAsync(companyId, false, isOwner, page, ct);
 
     public Task<ReviewPage> ListAsync(int page, CancellationToken ct) =>
-        ListCoreAsync(Guid.Empty, true, page, ct);
+        ListCoreAsync(Guid.Empty, true, true, page, ct);
 
-    private async Task<ReviewPage> ListCoreAsync(Guid companyId, bool global, int page, CancellationToken ct)
+    private async Task<ReviewPage> ListCoreAsync(Guid companyId, bool global, bool canAuthorize, int page, CancellationToken ct)
     {
         const int pageSize = 25;
         var totals = await db.Database.SqlQuery<ReviewTotals>($"""
@@ -37,7 +59,7 @@ public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReview
             select id as "Id", right(split_part(object_path,'/',-1),100) as "FileName",
                 company_name as "CompanyName", quote_id as "QuoteId", quote_number as "QuoteNumber", bytes as "SizeBytes",
                 created_at as "CreatedAt", first_seen as "FirstSeen", eligible_at as "EligibleAt",
-                {global} and status='review' and eligible_at <= now() as "CanApprove",
+                {canAuthorize} and status='review' and eligible_at <= now() as "CanApprove",
                 status as "Status", origin as "Origin", attempts as "Attempts",
                 last_attempt as "LastAttempt", last_result as "LastResult"
             from attachment_ops.review
@@ -45,7 +67,7 @@ public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReview
             order by case status when 'review' then 0 when 'blocked' then 1 when 'pending' then 2 else 3 end, first_seen, id
             limit {pageSize} offset {((long)page - 1) * pageSize}
             """).ToListAsync(ct);
-        return new ReviewPage(totals, files, page, pageSize);
+        return new ReviewPage(totals, files, page, pageSize, canAuthorize);
     }
 
     public Task ScanAsync(CancellationToken ct) =>

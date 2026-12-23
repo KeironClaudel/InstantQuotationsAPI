@@ -4,6 +4,7 @@ using InstantProforms.Api.Authorization;
 using InstantProforms.Api.Controllers;
 using InstantProforms.Application.Common.Interfaces;
 using InstantProforms.Application.Features.Proforms;
+using InstantProforms.Domain.Common;
 using InstantProforms.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
@@ -51,12 +52,13 @@ public class AttachmentReviewTests
     }
 
     [Fact]
-    public async Task CompanyReviewRejectsStaleMembershipAndHasNoWriteEndpoints()
+    public async Task CompanyReviewRejectsStaleMembershipAndRestrictsApprovalToOwners()
     {
         var type = typeof(CompanyAttachmentReviewController);
         Assert.NotNull(type.GetCustomAttribute<AuthorizeAttribute>());
-        Assert.All(type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly),
-            m => Assert.NotNull(m.GetCustomAttribute<HttpGetAttribute>()));
+        var write = Assert.Single(type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly),
+            m => m.GetCustomAttribute<HttpGetAttribute>() == null);
+        Assert.Equal("Owner", write.GetCustomAttribute<AuthorizeAttribute>()?.Roles);
         var actor = Guid.NewGuid();
         var company = Guid.NewGuid();
         var user = Mock.Of<ICurrentUserService>(u => u.UserId == actor && u.CompanyId == company);
@@ -66,7 +68,31 @@ public class AttachmentReviewTests
             Mock.Of<IQuotationImageProcessor>());
         Assert.IsType<ForbidResult>((await controller.List(default)).Result);
         Assert.IsType<ForbidResult>(await controller.Preview(Guid.NewGuid(), default));
-        review.Verify(x => x.ListCompanyAsync(It.IsAny<Guid>(), It.IsAny<int>(), default), Times.Never);
+        review.Verify(x => x.ListCompanyAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<int>(), default), Times.Never);
+        var id = Guid.NewGuid();
+        Assert.IsType<ForbidResult>(await controller.Approve(id, new(id), default));
+        review.Verify(x => x.ApproveCompanyAsync(company, id, actor, default), Times.Never);
+    }
+
+    [Fact]
+    public async Task OwnerMustStillHoldRoleAndConfirmSpecificFile()
+    {
+        var actor = Guid.NewGuid();
+        var company = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var user = Mock.Of<ICurrentUserService>(u => u.UserId == actor && u.CompanyId == company && u.IsCompanyOwner);
+        var review = new Mock<IAttachmentReviewService>(MockBehavior.Strict);
+        var controller = new CompanyAttachmentReviewController(review.Object, user,
+            Mock.Of<IFileStorageService>(), Mock.Of<IQuotationImageProcessor>());
+        review.Setup(x => x.IsActiveOwnerAsync(actor, company, default)).ReturnsAsync(false);
+        Assert.IsType<ForbidResult>(await controller.Approve(id, new(id), default));
+        review.Setup(x => x.IsActiveOwnerAsync(actor, company, default)).ReturnsAsync(true);
+        Assert.IsType<BadRequestResult>(await controller.Approve(id, new(null), default));
+        Assert.IsType<BadRequestResult>(await controller.Approve(id, new(Guid.NewGuid()), default));
+        review.SetupSequence(x => x.ApproveCompanyAsync(company, id, actor, default))
+            .ReturnsAsync(true).ReturnsAsync(false);
+        Assert.IsType<NoContentResult>(await controller.Approve(id, new(id), default));
+        Assert.IsType<ConflictResult>(await controller.Approve(id, new(id), default));
     }
 
     [Fact]
@@ -96,7 +122,7 @@ public class AttachmentReviewTests
         Assert.Equal(0xd8, preview.FileContents[1]);
         Assert.Equal("nosniff", controller.Response.Headers.XContentTypeOptions.ToString());
         await controller.List(default);
-        service.Verify(x => x.ListCompanyAsync(company, 1, default), Times.Once);
+        service.Verify(x => x.ListCompanyAsync(company, false, 1, default), Times.Once);
     }
 
     private sealed class LocalPostgresFact : FactAttribute
@@ -142,11 +168,13 @@ public class AttachmentReviewTests
         var actor = Guid.NewGuid();
         await db.Database.ExecuteSqlRawAsync("""
             alter table "Companies" add "IsActive" boolean;
-            create table "Users" ("Id" uuid primary key, "CompanyId" uuid, "IsActive" boolean);
+            create table "Roles" ("Id" uuid primary key, "IsActive" boolean);
+            create table "Users" ("Id" uuid primary key, "CompanyId" uuid, "IsActive" boolean, "RoleId" uuid);
             """);
         await db.Database.ExecuteSqlAsync($"""
             insert into "Companies" ("Id","Name","IsActive") values ({companyA},'Company A',true),({companyB},'Company B',true);
-            insert into "Users" values ({actor},{companyA},true);
+            insert into "Roles" values ({RoleIds.Owner},true),({RoleIds.Employee},true);
+            insert into "Users" values ({actor},{companyA},true,{RoleIds.Employee});
             """);
         Assert.True(await service.IsActiveMemberAsync(actor, companyA, default));
         Assert.False(await service.IsActiveMemberAsync(actor, companyB, default));
@@ -169,17 +197,35 @@ public class AttachmentReviewTests
         var global = await service.ListAsync(1, default);
         Assert.Equal(3, global.Totals.Count);
         Assert.True(global.Files.Single(f => f.Id == item.Id).CanApprove);
-        var first = await service.ListCompanyAsync(companyA, 1, default);
-        var second = await service.ListCompanyAsync(companyB, 1, default);
+        var first = await service.ListCompanyAsync(companyA, false, 1, default);
+        var second = await service.ListCompanyAsync(companyB, false, 1, default);
         Assert.Equal(new ReviewTotals(1, 123, 1, 0, 0, 0), first.Totals);
         Assert.Equal(first.Totals, second.Totals);
         Assert.Equal(item.Id, Assert.Single(first.Files).Id);
         Assert.False(first.Files[0].CanApprove);
         Assert.NotEqual(item.Id, Assert.Single(second.Files).Id);
-        Assert.Empty((await service.ListCompanyAsync(companyA, 2, default)).Files);
-        Assert.Empty((await service.ListCompanyAsync(Guid.NewGuid(), 1, default)).Files);
+        Assert.Empty((await service.ListCompanyAsync(companyA, false, 2, default)).Files);
+        Assert.Empty((await service.ListCompanyAsync(Guid.NewGuid(), false, 1, default)).Files);
         Assert.Null(await service.CompanyPathAsync(companyB, item.Id, default));
         Assert.NotNull(await service.CompanyPathAsync(companyA, item.Id, default));
+        var otherId = second.Files[0].Id;
+        Assert.False(await service.IsActiveOwnerAsync(actor, companyA, default));
+        Assert.False(await service.ApproveCompanyAsync(companyA, item.Id, actor, default));
+        await db.Database.ExecuteSqlAsync($"""update "Users" set "RoleId"={RoleIds.Owner}""");
+        Assert.True(await service.IsActiveOwnerAsync(actor, companyA, default));
+        Assert.False(await service.IsActiveOwnerAsync(actor, companyB, default));
+        var ownerPage = await service.ListCompanyAsync(companyA, true, 1, default);
+        Assert.True(ownerPage.CanAuthorizeDeletion);
+        Assert.True(Assert.Single(ownerPage.Files).CanApprove);
+        await db.Database.ExecuteSqlRawAsync("update attachment_ops.cases set first_seen=now()");
+        Assert.False(await service.ApproveCompanyAsync(companyA, item.Id, actor, default));
+        await db.Database.ExecuteSqlRawAsync("update attachment_ops.cases set first_seen=now()-interval '8 days'");
+        Assert.False(await service.ApproveCompanyAsync(companyA, otherId, actor, default));
+        Assert.False(await service.ApproveCompanyAsync(companyB, otherId, actor, default));
+        Assert.True(await service.ApproveCompanyAsync(companyA, item.Id, actor, default));
+        Assert.False(await service.ApproveCompanyAsync(companyA, item.Id, actor, default));
+        Assert.Equal(1, (await service.ListCompanyAsync(companyA, true, 1, default)).Totals.Pending);
+        Assert.Equal(0, (await service.ListCompanyAsync(companyB, false, 1, default)).Totals.Pending);
         await transaction.RollbackAsync();
     }
 }

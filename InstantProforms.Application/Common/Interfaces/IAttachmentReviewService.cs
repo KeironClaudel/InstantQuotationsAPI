@@ -6,12 +6,15 @@ public sealed record ReviewFile(Guid Id, string FileName, string? CompanyName, G
 
 public sealed record ReviewTotals(long Count, long Bytes, long Waiting, long Blocked, long Pending, long Kept);
 
-public sealed record ReviewPage(ReviewTotals Totals, IReadOnlyList<ReviewFile> Files, int Page, int PageSize);
+public sealed record ReviewPage(ReviewTotals Totals, IReadOnlyList<ReviewFile> Files, int Page, int PageSize,
+    bool CanAuthorizeDeletion = false);
 
 public interface IAttachmentReviewService
 {
     Task<bool> IsActiveMemberAsync(Guid userId, Guid companyId, CancellationToken ct);
-    Task<ReviewPage> ListCompanyAsync(Guid companyId, int page, CancellationToken ct);
+    Task<bool> IsActiveOwnerAsync(Guid userId, Guid companyId, CancellationToken ct);
+    Task<ReviewPage> ListCompanyAsync(Guid companyId, bool isOwner, int page, CancellationToken ct);
+    Task<bool> ApproveCompanyAsync(Guid companyId, Guid id, Guid actor, CancellationToken ct);
     Task<string?> CompanyPathAsync(Guid companyId, Guid id, CancellationToken ct);
     Task<ReviewPage> ListAsync(int page, CancellationToken ct);
     Task ScanAsync(CancellationToken ct);

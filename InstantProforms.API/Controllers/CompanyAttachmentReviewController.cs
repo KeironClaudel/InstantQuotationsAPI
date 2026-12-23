@@ -23,7 +23,21 @@ public sealed class CompanyAttachmentReviewController(IAttachmentReviewService r
     {
         if (page < 1) return BadRequest();
         if (await MembershipAsync(ct) is not Guid company) return Forbid();
-        return Ok(await review.ListCompanyAsync(company, page, ct));
+        var owner = user.IsCompanyOwner && user.UserId is Guid actor &&
+            await review.IsActiveOwnerAsync(actor, company, ct);
+        return Ok(await review.ListCompanyAsync(company, owner, page, ct));
+    }
+
+    public sealed record Approval(Guid? ConfirmId);
+
+    [Authorize(Roles = "Owner")]
+    [HttpPost("{id:guid}/approve")]
+    public async Task<IActionResult> Approve(Guid id, [FromBody] Approval request, CancellationToken ct)
+    {
+        if (!user.IsCompanyOwner || user.UserId is not Guid actor || user.CompanyId is not Guid company ||
+            !await review.IsActiveOwnerAsync(actor, company, ct)) return Forbid();
+        if (request.ConfirmId != id) return BadRequest();
+        return await review.ApproveCompanyAsync(company, id, actor, ct) ? NoContent() : Conflict();
     }
 
     [HttpGet("{id:guid}/preview")]

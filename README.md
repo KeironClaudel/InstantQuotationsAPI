@@ -249,6 +249,8 @@ Cada sección empieza en una página nueva al final del PDF. El título y la des
 
 #### Revisión y reintentos de adjuntos
 
+El propietario activo puede autorizar eliminaciones individuales mediante `POST /api/company/attachments/{id}/approve`. El campo `confirmId` debe coincidir con el identificador del caso. Se exige el rol Owner en la sesión y se vuelve a comprobar la propiedad de la empresa en la base de datos al registrar la decisión. Solo se admiten casos de esa empresa en revisión desde hace al menos siete días. La autorización queda asociada al usuario y la eliminación se encola para la tarea diaria. Conservar, reabrir y ejecutar el escaneo global requieren administración de plataforma.
+
 Todos los miembros activos pueden consultar los archivos huérfanos de su propia empresa desde **Menú de cuenta → Archivos huérfanos**. La API comprueba la pertenencia y el estado de la cuenta y de la empresa en cada petición. El listado `GET /api/company/attachments?page=1` y sus totales se limitan a esa empresa. Los casos bloqueados o sin empresa identificable quedan reservados para la revisión global.
 
 `GET /api/company/attachments/{id}/preview` valida la empresa y la versión del objeto, reconstruye una vista previa JPEG y vuelve a verificar el caso antes de responder. No expone rutas de Storage. Los miembros tienen acceso de lectura incluso si no crearon la cotización. Los administradores pueden cambiar de la vista global a **Mi empresa** para abrir estas vistas previas.
