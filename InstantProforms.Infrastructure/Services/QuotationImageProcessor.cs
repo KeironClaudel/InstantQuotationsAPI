@@ -18,7 +18,7 @@ public static class QuotationImageProcessor
             throw Invalid();
     }
 
-    public static async Task<byte[]> NormalizeAsync(IFormFile file, CancellationToken cancellationToken)
+    public static async Task<byte[]> NormalizeAsync(IFormFile file, CancellationToken cancellationToken, bool original = false)
     {
         if (file.Length is <= 0 or > 10 * 1024 * 1024 || string.IsNullOrWhiteSpace(file.FileName) ||
             !ImageFileInspector.TryGetFormat(file, out var format) || format is null ||
@@ -32,7 +32,7 @@ public static class QuotationImageProcessor
             await using var stream = file.OpenReadStream();
             var bytes = new byte[checked((int)file.Length)];
             await stream.ReadExactlyAsync(bytes, cancellationToken);
-            return Normalize(bytes, format.Extension, cancellationToken);
+            return Normalize(bytes, format.Extension, cancellationToken, original);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidDataException or EndOfStreamException or OverflowException)
         {
@@ -41,7 +41,7 @@ public static class QuotationImageProcessor
         finally { Decoder.Release(); }
     }
 
-    private static byte[] Normalize(byte[] bytes, string extension, CancellationToken ct)
+    private static byte[] Normalize(byte[] bytes, string extension, CancellationToken ct, bool original)
     {
         var input = bytes.AsSpan();
         var expected = extension switch
@@ -64,7 +64,8 @@ public static class QuotationImageProcessor
         if (codec.GetPixels(source.Info, source.GetPixels()) != SKCodecResult.Success) throw Invalid();
         var origin = (int)codec.EncodedOrigin;
         var swap = origin >= 5;
-        for (int edge = 1920; edge >= 720; edge = edge * 3 / 4)
+        if (original && origin == 1) return EncodePlan(source);
+        for (int edge = original ? 16384 : 1920; edge >= 720; edge = edge * 3 / 4)
         {
             ct.ThrowIfCancellationRequested();
             var scale = Math.Min(1d, (double)edge / Math.Max(w, h));
@@ -77,9 +78,18 @@ public static class QuotationImageProcessor
             if (origin is 2 or 4 or 5 or 7) canvas.Scale(-1, 1);
             canvas.DrawBitmap(source, new SKRect(-width / 2f, -height / 2f, width / 2f, height / 2f),
                 new SKSamplingOptions(SKFilterMode.Linear));
+            if (original) return EncodePlan(output);
             using var encoded = output.Encode(SKEncodedImageFormat.Jpeg, 85) ?? throw Invalid();
             if (encoded.Size <= 500_000) return encoded.ToArray();
         }
         throw Invalid();
+    }
+
+    private static byte[] EncodePlan(SKBitmap image)
+    {
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100) ?? throw Invalid();
+        if (encoded.Size > 10 * 1024 * 1024)
+            throw new ValidationException([new("Attachments", "The lossless image exceeds 10 MiB.")]);
+        return encoded.ToArray();
     }
 }

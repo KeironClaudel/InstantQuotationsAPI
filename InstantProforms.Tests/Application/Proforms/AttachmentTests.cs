@@ -148,6 +148,46 @@ public sealed class AttachmentTests
     }
 
     [Fact]
+    public async Task RejectsSplitOrInconsistentSectionsAndOversizedQuotesBeforeUpload()
+    {
+        var member = new Mock<ICurrentUserService>();
+        member.SetupGet(u => u.IsAuthenticated).Returns(true);
+        member.SetupGet(u => u.CompanyId).Returns(_company);
+        member.SetupGet(u => u.UserId).Returns(_user);
+        var quote = new Proform { CompanyId = _company, CreatedByUserId = _user };
+        var store = new Mock<IFileStorageService>(MockBehavior.Strict);
+        var writer = new AttachmentWriter(Mock.Of<IUnitOfWork>(), member.Object,
+            Mock.Of<IQuotationImageProcessor>(), store.Object, NullLogger<AttachmentWriter>.Instance);
+        var first = new AttachmentInput(null, "A", null, Upload([1], "a.jpg", "image/jpeg"), Guid.NewGuid());
+        var second = first with { SectionId = Guid.NewGuid() };
+        await Assert.ThrowsAsync<ValidationException>(() => writer.SaveAsync(quote, [first, second, first], default));
+        await Assert.ThrowsAsync<ValidationException>(() => writer.SaveAsync(quote, [first, first with { Title = "B" }], default));
+        await Assert.ThrowsAsync<ValidationException>(() => writer.SaveAsync(quote, [first, first with { KeepOriginalResolution = true }], default));
+        await Assert.ThrowsAsync<ValidationException>(() => writer.SaveAsync(quote, Enumerable.Repeat(first, 21).ToList(), default));
+        var prior = new ProformAttachment { Id = Guid.NewGuid(), StoredFile = new StoredFile { SizeBytes = AttachmentWriter.MaxBytes + 1 } };
+        quote.Attachments.Add(prior);
+        await Assert.ThrowsAsync<ValidationException>(() => writer.SaveAsync(quote, [first with { File = null, Id = prior.Id }], default));
+        store.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task PlanPreservesPixelsAndResolutionWithoutRetainingOriginalContainer()
+    {
+        using var source = new SKBitmap(3200, 450);
+        source.Erase(SKColors.White);
+        source.SetPixel(1285, 93, SKColors.Red);
+        using var png = source.Encode(SKEncodedImageFormat.Png, 100);
+        var bytes = await QuotationImageProcessor.NormalizeAsync(Upload(png.ToArray(), "plan.png", "image/png"), default, true);
+        Assert.Equal((byte)137, bytes[0]);
+        using var result = SKBitmap.Decode(bytes);
+        Assert.Equal(3200, result.Width);
+        Assert.Equal(450, result.Height);
+        Assert.Equal(SKColors.Red, result.GetPixel(1285, 93));
+        await Assert.ThrowsAsync<ValidationException>(() =>
+            QuotationImageProcessor.NormalizeAsync(Upload(png.ToArray(), "plan.jpg", "image/jpeg"), default, true));
+    }
+
+    [Fact]
     public async Task RejectsSpoofingCorruptionAndExcessiveDimensions()
     {
         using var source = new SKBitmap(100, 100);

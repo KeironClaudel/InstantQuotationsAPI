@@ -24,7 +24,51 @@ public sealed class ProformPdfDocumentTests
         Assert.Equal(baseline + 2, Document(true).GenerateImages(settings).Count());
     }
 
-    private static ProformPdfDocument Document(bool withImages = false)
+    [Fact]
+    public void LandscapePhotosSharePagesButSectionsAndPlansStartFreshPages()
+    {
+        var settings = new ImageGenerationSettings { RasterDpi = 25 };
+        var baseline = Document().GenerateImages(settings).Count();
+        var photos = Guid.NewGuid();
+        var plans = Guid.NewGuid();
+        var next = Guid.NewGuid();
+        var document = Document(true, [
+            new("Fotos", "Lugar", "a", photos), new("Fotos", "Lugar", "b", photos),
+            new("Fotos", "Lugar", "c", photos), new("Otra", null, "d", next),
+            new("Planos", null, "e", plans, true), new("Planos", null, "f", plans, true)
+        ]);
+        Assert.Equal(baseline + 5, document.GenerateImages(settings).Count());
+        Assert.NotEmpty(document.GeneratePdf());
+    }
+
+    [Fact]
+    public void LandscapePhotosHaveOneLineOfWhitespaceInTheRenderedPage()
+    {
+        var id = Guid.NewGuid();
+        var doc = Document(true, [new("Fotos", null, "1", id), new("Fotos", null, "2", id)]);
+        using var page = SKBitmap.Decode(doc.GenerateImages(new ImageGenerationSettings { RasterDpi = 72 }).Last());
+        var blueRows = Enumerable.Range(0, page.Height).Where(y =>
+        {
+            var pixel = page.GetPixel(page.Width / 2, y);
+            return pixel.Blue > 220 && pixel.Red < 30 && pixel.Green < 30;
+        }).ToArray();
+        Assert.True(blueRows.Length > 500);
+        var gap = blueRows.Zip(blueRows.Skip(1), (a, b) => b - a - 1).Max();
+        Assert.InRange(gap, 13, 15);
+    }
+
+    [Fact]
+    public void PdfRetainsFullPlanDimensionsEvenAboveTheDefaultRasterDpi()
+    {
+        var plan = new ProformPdfAttachment("Planos", null, "plan.png", Guid.NewGuid(), true);
+        var pdf = Document(true, [plan], true).GeneratePdf();
+        var objects = System.Text.Encoding.Latin1.GetString(pdf);
+        Assert.Matches(@"/Width\s+3200\b", objects);
+        Assert.Matches(@"/Height\s+450\b", objects);
+    }
+
+    private static ProformPdfDocument Document(bool withImages = false, ProformPdfAttachment[]? entries = null,
+        bool fullSize = false)
     {
         QuestPDF.Settings.License = LicenseType.Community;
 
@@ -66,9 +110,11 @@ public sealed class ProformPdfDocumentTests
             });
 
         if (!withImages) return new ProformPdfDocument(model, null);
-        using var bitmap = new SKBitmap(1920, 1080);
+        using var bitmap = fullSize ? new SKBitmap(3200, 450) : new SKBitmap(1920, 1080);
         bitmap.Erase(SKColors.Blue);
-        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 85);
+        using var encoded = bitmap.Encode(fullSize ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg, 85);
+        if (entries != null) return new ProformPdfDocument(model with { Attachments = entries }, null,
+            entries.Select(_ => encoded.ToArray()).ToList());
         return new ProformPdfDocument(model with
         {
             Attachments = [

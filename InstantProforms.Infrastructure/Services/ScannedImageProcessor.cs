@@ -11,7 +11,10 @@ namespace InstantProforms.Infrastructure.Services;
 
 public sealed class ScannedImageProcessor(IConfiguration config) : IQuotationImageProcessor
 {
-    public async Task<byte[]> ProcessAsync(IFormFile file, CancellationToken ct)
+    public Task<byte[]> ProcessAsync(IFormFile file, CancellationToken ct) => ProcessAsync(file, ct, false);
+    public Task<byte[]> ProcessPlanAsync(IFormFile file, CancellationToken ct) => ProcessAsync(file, ct, true);
+
+    private async Task<byte[]> ProcessAsync(IFormFile file, CancellationToken ct, bool original)
     {
         var host = config["Attachments:ClamAvHost"];
         if (!string.IsNullOrWhiteSpace(host))
@@ -54,6 +57,6 @@ public sealed class ScannedImageProcessor(IConfiguration config) : IQuotationIma
                 throw new ExternalServiceException("The configured malware scanner is unavailable.");
             }
         }
-        return await QuotationImageProcessor.NormalizeAsync(file, ct);
+        return await QuotationImageProcessor.NormalizeAsync(file, ct, original);
     }
 }

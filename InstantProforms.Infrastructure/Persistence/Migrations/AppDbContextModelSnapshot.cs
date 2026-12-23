@@ -389,6 +389,9 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ProformId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SectionId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
@@ -410,7 +413,34 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
                     b.HasIndex("StoredFileId")
                         .IsUnique();
 
+                    b.HasIndex("ProformId", "SectionId");
+
                     b.ToTable("ProformAttachments", (string)null);
+                });
+
+            modelBuilder.Entity("InstantProforms.Domain.Entities.ProformAttachmentSection", b =>
+                {
+                    b.Property<Guid>("ProformId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<bool>("KeepOriginalResolution")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.HasKey("ProformId", "Id");
+
+                    b.ToTable("ProformAttachmentSections", (string)null);
                 });
 
             modelBuilder.Entity("InstantProforms.Domain.Entities.ProformItem", b =>
@@ -773,7 +803,23 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("InstantProforms.Domain.Entities.ProformAttachmentSection", "Section")
+                        .WithMany()
+                        .HasForeignKey("ProformId", "SectionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Section");
+
                     b.Navigation("StoredFile");
+                });
+
+            modelBuilder.Entity("InstantProforms.Domain.Entities.ProformAttachmentSection", b =>
+                {
+                    b.HasOne("InstantProforms.Domain.Entities.Proform", null)
+                        .WithMany("AttachmentSections")
+                        .HasForeignKey("ProformId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("InstantProforms.Domain.Entities.ProformItem", b =>
@@ -844,6 +890,8 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("InstantProforms.Domain.Entities.Proform", b =>
                 {
+                    b.Navigation("AttachmentSections");
+
                     b.Navigation("Attachments");
 
                     b.Navigation("Items");

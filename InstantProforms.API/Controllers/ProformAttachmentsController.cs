@@ -16,7 +16,7 @@ public sealed class ProformAttachmentsController(ISender sender, ICurrentUserSer
     IUnitOfWork db, IFileStorageService storage) : ControllerBase
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private const int MaxBody = 12 * 1024 * 1024;
+    private const int MaxBody = 26 * 1024 * 1024;
 
     [HttpGet("{id:guid}/attachments/{attachmentId:guid}")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -29,7 +29,8 @@ public sealed class ProformAttachmentsController(ISender sender, ICurrentUserSer
         if (file is null || file.CompanyId != company || !file.IsActive || file.Purpose != "QuotationAttachment")
             return NotFound();
         Response.Headers.XContentTypeOptions = "nosniff";
-        return File(await storage.ReadQuotationImageAsync(file.RelativePath, ct), "image/jpeg");
+        if (file.ContentType is not ("image/jpeg" or "image/png")) return NotFound();
+        return File(await storage.ReadQuotationImageAsync(file.RelativePath, ct), file.ContentType);
     }
 
     [HttpPost("with-attachments"), Consumes("multipart/form-data")]
@@ -49,8 +50,9 @@ public sealed class ProformAttachmentsController(ISender sender, ICurrentUserSer
         Payload? body;
         try { body = JsonSerializer.Deserialize<Payload>(form.Payload, JsonOptions); }
         catch (JsonException) { return BadRequest(); }
-        if (body?.Quotation is null || body.Attachments is null || body.Attachments.Count > 10 ||
-            form.Files.Count > 10 || Request.Form.Files.Count != form.Files.Count) return BadRequest();
+        if (body?.Quotation is null || body.Attachments is null || body.Attachments.Count > AttachmentWriter.MaxImages ||
+            form.Files.Count > AttachmentWriter.MaxImages || Request.Form.Files.Count != form.Files.Count ||
+            form.Files.Sum(f => f.Length) > AttachmentWriter.MaxBytes) return BadRequest();
 
         var used = new HashSet<int>();
         var attachments = new List<AttachmentInput>();
@@ -63,7 +65,7 @@ public sealed class ProformAttachmentsController(ISender sender, ICurrentUserSer
                 if (index < 0 || index >= form.Files.Count || !used.Add(index)) return BadRequest();
                 file = form.Files[index];
             }
-            attachments.Add(new(item.Id, item.Title, item.Description, file));
+            attachments.Add(new(item.Id, item.Title, item.Description, file, item.SectionId, item.KeepOriginalResolution));
         }
         if (used.Count != form.Files.Count) return BadRequest();
 
@@ -74,7 +76,8 @@ public sealed class ProformAttachmentsController(ISender sender, ICurrentUserSer
     }
 
     private sealed record Payload(CreateProformRequest Quotation, DateTime Version, List<Entry> Attachments);
-    private sealed record Entry(Guid? Id, string Title, string? Description, int? FileIndex);
+    private sealed record Entry(Guid? Id, string Title, string? Description, int? FileIndex,
+        Guid? SectionId, bool KeepOriginalResolution);
 }
 
 public sealed class AttachmentForm

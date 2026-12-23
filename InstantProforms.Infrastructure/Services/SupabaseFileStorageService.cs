@@ -46,11 +46,14 @@ public sealed class SupabaseFileStorageService : IFileStorageService
         return bucket;
     }
 
-    public async Task SaveQuotationImageAsync(string path, byte[] jpeg, CancellationToken cancellationToken)
+    private static string ImageType(string path) =>
+        path.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "image/jpeg";
+
+    public async Task SaveQuotationImageAsync(string path, byte[] bytes, CancellationToken cancellationToken)
     {
         var bucket = await PrivateBucketAsync(cancellationToken);
-        using var content = new ByteArrayContent(jpeg);
-        content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        using var content = new ByteArrayContent(bytes);
+        content.Headers.ContentType = new MediaTypeHeaderValue(ImageType(path));
         using var response = await _httpClient.PostAsync($"storage/v1/object/{bucket}/{EscapeObjectPath(path)}", content, cancellationToken);
         if (!response.IsSuccessStatusCode) throw new ExternalServiceException("Quotation image upload failed.");
     }
@@ -60,9 +63,9 @@ public sealed class SupabaseFileStorageService : IFileStorageService
         var bucket = await PrivateBucketAsync(cancellationToken);
         using var response = await _httpClient.GetAsync($"storage/v1/object/authenticated/{bucket}/{EscapeObjectPath(path)}",
             HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "image/jpeg")
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != ImageType(path))
             throw new ExternalServiceException("Quotation image could not be retrieved.");
-        await response.Content.LoadIntoBufferAsync(500_000);
+        await response.Content.LoadIntoBufferAsync(ImageType(path) == "image/png" ? 10 * 1024 * 1024 : 500_000);
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
     }
 

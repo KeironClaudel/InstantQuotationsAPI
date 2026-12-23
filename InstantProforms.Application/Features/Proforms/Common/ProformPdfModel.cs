@@ -38,7 +38,8 @@ public sealed record ProformPdfModel(
     IReadOnlyCollection<ProformPdfItemModel> Items,
     IReadOnlyList<ProformPdfAttachment>? Attachments = null);
 
-public sealed record ProformPdfAttachment(string Title, string? Description, string StoragePath);
+public sealed record ProformPdfAttachment(string Title, string? Description, string StoragePath,
+    Guid? SectionId = null, bool KeepOriginalResolution = false);
 
 /// <summary>
 /// Represents a line item in a proform PDF.

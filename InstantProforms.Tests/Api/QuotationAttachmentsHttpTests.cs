@@ -109,22 +109,45 @@ public class QuotationAttachmentsHttpTests
         actor = creator;
         Assert.Equal(HttpStatusCode.OK, (await http.PutAsync(url + "/with-attachments", Form(updated, false))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync(imageUrl)).StatusCode);
+
+        var empty = (await http.GetFromJsonAsync<GetProformByIdResponse>(url))!;
+        var section = Guid.NewGuid();
+        using var plans = Form(empty, true, section);
+        Assert.Equal(HttpStatusCode.OK, (await http.PutAsync(url + "/with-attachments", plans)).StatusCode);
+        var grouped = (await http.GetFromJsonAsync<GetProformByIdResponse>(url))!;
+        Assert.Equal(2, grouped.Attachments.Count);
+        Assert.All(grouped.Attachments, a => {
+            Assert.True(a.KeepOriginalResolution);
+            Assert.Equal(section, a.SectionId);
+        });
+        var plan = await http.GetAsync($"{url}/attachments/{grouped.Attachments[0].Id}");
+        Assert.Equal("image/png", plan.Content.Headers.ContentType?.MediaType);
+        Assert.True((await http.GetByteArrayAsync(url + "/pdf")).AsSpan().StartsWith("%PDF"u8));
+        actor = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await http.PutAsync(url + "/with-attachments", Form(grouped, true, section))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await http.PutAsync(url + "/with-attachments", Form(grouped, true))).StatusCode);
     }
 
-    private static MultipartFormDataContent Form(GetProformByIdResponse? detail, bool append)
+    private static MultipartFormDataContent Form(GetProformByIdResponse? detail, bool append, Guid? section = null)
     {
         var form = new MultipartFormDataContent();
         var attachments = new List<object>();
         if (append)
         {
             if (detail != null) attachments.AddRange(detail.Attachments);
-            attachments.Add(new { title = "Inspection", description = "Image", fileIndex = 0 });
             using var source = new SKBitmap(320, 240);
             source.Erase(SKColors.Green);
             using var png = source.Encode(SKEncodedImageFormat.Png, 100);
-            var content = new ByteArrayContent(png.ToArray());
-            content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
-            form.Add(content, "files", "example.png");
+            for (var i = 0; i < (section.HasValue ? 2 : 1); i++)
+            {
+                attachments.Add(new { title = "Inspection", description = "Image", fileIndex = i,
+                    sectionId = section, keepOriginalResolution = section.HasValue });
+                var content = new ByteArrayContent(png.ToArray());
+                content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+                form.Add(content, "files", "example.png");
+            }
         }
         var payload = JsonSerializer.Serialize(new
         {

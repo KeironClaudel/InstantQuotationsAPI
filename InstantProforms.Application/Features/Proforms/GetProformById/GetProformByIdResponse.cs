@@ -32,7 +32,8 @@ public sealed record GetProformByIdResponse(
     bool CanManageAttachments,
     IReadOnlyList<AttachmentResponse> Attachments);
 
-public sealed record AttachmentResponse(Guid Id, string Title, string? Description, long SizeBytes);
+public sealed record AttachmentResponse(Guid Id, string Title, string? Description, long SizeBytes,
+    Guid SectionId, bool KeepOriginalResolution);
 
 /// <summary>
 /// Represents a proform item detail.

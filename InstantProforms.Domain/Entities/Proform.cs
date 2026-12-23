@@ -17,6 +17,7 @@ public sealed class Proform : BaseAuditableEntity
     // Null only for historical quotations whose creator was never recorded.
     public Guid? CreatedByUserId { get; set; }
     public ICollection<ProformAttachment> Attachments { get; set; } = new List<ProformAttachment>();
+    public ICollection<ProformAttachmentSection> AttachmentSections { get; } = new List<ProformAttachmentSection>();
 
     /// <summary>
     /// Gets or sets the generated proforms number.

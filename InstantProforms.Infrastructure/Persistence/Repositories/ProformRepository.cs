@@ -39,6 +39,7 @@ public sealed class ProformRepository : IProformRepository
     {
         var proform = await _context.Proforms
             .Include(x => x.Items.OrderBy(i => i.SortOrder))
+            .Include(x => x.AttachmentSections)
             .Include(x => x.Attachments).ThenInclude(a => a.StoredFile)
             .AsSplitQuery()
             .FirstOrDefaultAsync(

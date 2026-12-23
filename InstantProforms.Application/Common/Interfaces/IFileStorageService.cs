@@ -5,7 +5,7 @@
 /// </summary>
 public interface IFileStorageService
 {
-    Task SaveQuotationImageAsync(string path, byte[] jpeg, CancellationToken cancellationToken);
+    Task SaveQuotationImageAsync(string path, byte[] bytes, CancellationToken cancellationToken);
     Task<byte[]> ReadQuotationImageAsync(string path, CancellationToken cancellationToken);
     Task DeleteQuotationImageAsync(string path, CancellationToken cancellationToken);
 

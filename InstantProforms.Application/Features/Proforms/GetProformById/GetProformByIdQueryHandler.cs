@@ -79,6 +79,7 @@ public sealed class GetProformByIdQueryHandler
                 AttachmentAccess.CanAdd(proform, _currentUserService),
                 AttachmentAccess.CanManage(proform, _currentUserService),
                 proform.Attachments.OrderBy(a => a.SortOrder).Select(a =>
-                    new AttachmentResponse(a.Id, a.Title, a.Description, a.StoredFile.SizeBytes)).ToList());
+                    new AttachmentResponse(a.Id, a.Section?.Title ?? a.Title, a.Section?.Description ?? a.Description,
+                        a.StoredFile.SizeBytes, a.SectionId ?? a.Id, a.KeepOriginalResolution)).ToList());
     }
 }

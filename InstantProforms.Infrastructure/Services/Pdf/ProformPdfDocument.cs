@@ -29,7 +29,7 @@ public sealed class ProformPdfDocument : IDocument
     /// </summary>
     /// <param name="data">The proform data.</param>
     /// <param name="logoBytes">The company logo content.</param>
-    /// <param name="images">Sanitized JPEGs in the same order as the attachment metadata.</param>
+    /// <param name="images">Sanitized JPEGs and PNGs in attachment order.</param>
     public ProformPdfDocument(ProformPdfModel data, byte[]? logoBytes, IReadOnlyList<byte[]>? images = null)
     {
         _data = data;
@@ -92,19 +92,24 @@ public sealed class ProformPdfDocument : IDocument
             });
         });
 
-        for (var i = 0; i < _images.Count; i++)
+        var sectionNumber = 0;
+        for (var i = 0; i < _images.Count;)
         {
-            var index = i;
+            var index = i++;
             var attachment = _data.Attachments![index];
+            while (attachment.SectionId != null && i < _images.Count &&
+                   _data.Attachments[i].SectionId == attachment.SectionId) i++;
+            var number = ++sectionNumber;
+            var photos = _images.Skip(index).Take(i - index).ToArray();
             container.Page(page =>
             {
                 ConfigurePage(page);
                 page.Background().Element(ComposeBackground);
-                page.Content().PaddingHorizontal(60).PaddingTop(70).PaddingBottom(52).Column(column =>
+                page.Header().PaddingHorizontal(60).PaddingTop(70).Column(column =>
                 {
                     column.Item().Height(52).Row(row =>
                     {
-                        row.RelativeItem().AlignMiddle().Text($"{_data.Number}   /   ANEXO {index + 1:00}")
+                        row.RelativeItem().AlignMiddle().Text($"{_data.Number}   /   ANEXO {number:00}")
                             .FontSize(10).SemiBold().FontColor(PrimaryColor);
                         row.ConstantItem(110).Element(ComposeLogo);
                     });
@@ -119,9 +124,9 @@ public sealed class ProformPdfDocument : IDocument
                             StringSplitOptions.RemoveEmptyEntries));
                         column.Item().PaddingTop(8).MaxHeight(248).ScaleToFit().Text(caption).FontSize(10.5f);
                     }
-                    column.Item().PaddingTop(16).ExtendVertical().AlignCenter().AlignMiddle()
-                        .Image(_images[index]).FitArea();
                 });
+                page.Content().PaddingHorizontal(60).PaddingTop(16).PaddingBottom(52)
+                    .Dynamic(new AttachmentPages(photos, attachment.KeepOriginalResolution));
                 page.Footer().PaddingRight(60).PaddingBottom(25).AlignRight().Text(text =>
                 {
                     text.DefaultTextStyle(x => x.FontSize(9).FontColor(MutedText));
