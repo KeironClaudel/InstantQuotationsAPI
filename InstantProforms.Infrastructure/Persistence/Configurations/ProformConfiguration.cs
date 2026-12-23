@@ -18,6 +18,9 @@ public sealed class ProformConfiguration : IEntityTypeConfiguration<Proform>
 
         builder.Property(x => x.UpdatedAtUtc).IsConcurrencyToken();
 
+        builder.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(x => x.Number)
             .HasMaxLength(50)
             .IsRequired();

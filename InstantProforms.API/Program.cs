@@ -63,6 +63,14 @@ builder.Services.AddRateLimiter(options =>
                 AutoReplenishment = true
             }));
 
+    options.AddPolicy("quotation-images", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown-ip",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+            }));
+
     options.AddFixedWindowLimiter("auth-strict", limiterOptions =>
     {
         limiterOptions.PermitLimit = 5;

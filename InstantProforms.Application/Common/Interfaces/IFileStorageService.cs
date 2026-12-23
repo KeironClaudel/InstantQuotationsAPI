@@ -5,6 +5,10 @@
 /// </summary>
 public interface IFileStorageService
 {
+    Task SaveQuotationImageAsync(string path, byte[] jpeg, CancellationToken cancellationToken);
+    Task<byte[]> ReadQuotationImageAsync(string path, CancellationToken cancellationToken);
+    Task DeleteQuotationImageAsync(string path, CancellationToken cancellationToken);
+
     /// <summary>
     /// Saves a company logo file and returns its relative storage path and stored file name.
     /// </summary>

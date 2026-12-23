@@ -14,6 +14,10 @@ public sealed class Proform : BaseAuditableEntity
     /// </summary>
     public Guid CompanyId { get; set; }
 
+    // Null only for historical quotations whose creator was never recorded.
+    public Guid? CreatedByUserId { get; set; }
+    public ICollection<ProformAttachment> Attachments { get; set; } = new List<ProformAttachment>();
+
     /// <summary>
     /// Gets or sets the generated proforms number.
     /// </summary>

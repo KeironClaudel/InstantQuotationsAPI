@@ -65,6 +65,7 @@ public sealed class CreateProformCommandHandlerTests
         var currentUserService = new Mock<ICurrentUserService>();
         currentUserService.SetupGet(x => x.IsAuthenticated).Returns(true);
         currentUserService.SetupGet(x => x.CompanyId).Returns(companyId);
+        currentUserService.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
 
         var command = new CreateProformCommand(
             ClientId: clientId,
@@ -94,7 +95,7 @@ public sealed class CreateProformCommandHandlerTests
         var handler = new CreateProformCommandHandler(
             unitOfWork.Object,
             currentUserService.Object,
-            secretProtector.Object);
+            secretProtector.Object, null!);
 
         var result = await handler.Handle(command, CancellationToken.None);
 

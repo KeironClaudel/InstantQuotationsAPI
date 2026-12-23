@@ -75,6 +75,10 @@ public sealed class GetProformByIdQueryHandler
                         x.Total,
                         x.SortOrder))
                     .ToList(),
-                proform.UpdatedAtUtc ?? proform.CreatedAtUtc);
+                proform.UpdatedAtUtc ?? proform.CreatedAtUtc,
+                AttachmentAccess.CanAdd(proform, _currentUserService),
+                AttachmentAccess.CanManage(proform, _currentUserService),
+                proform.Attachments.OrderBy(a => a.SortOrder).Select(a =>
+                    new AttachmentResponse(a.Id, a.Title, a.Description, a.StoredFile.SizeBytes)).ToList());
     }
 }

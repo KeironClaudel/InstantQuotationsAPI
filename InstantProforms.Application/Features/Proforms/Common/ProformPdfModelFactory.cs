@@ -57,6 +57,10 @@ public static class ProformPdfModelFactory
                     x.UnitPrice,
                     x.Total,
                     x.SortOrder))
-                .ToList());
+                .ToList(),
+            Attachments: proform.Attachments.OrderBy(a => a.SortOrder).Select(a =>
+                a.StoredFile.CompanyId == proform.CompanyId && a.StoredFile.IsActive && a.StoredFile.Purpose == "QuotationAttachment"
+                    ? new ProformPdfAttachment(a.Title, a.Description, a.StoredFile.RelativePath)
+                    : throw new InvalidOperationException("Invalid quotation attachment.")).ToList());
     }
 }

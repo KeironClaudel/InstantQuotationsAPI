@@ -27,7 +27,12 @@ public sealed record GetProformByIdResponse(
     decimal TaxAmount,
     decimal Total,
     IReadOnlyCollection<GetProformByIdItemResponse> Items,
-    DateTime Version);
+    DateTime Version,
+    bool CanAddAttachments,
+    bool CanManageAttachments,
+    IReadOnlyList<AttachmentResponse> Attachments);
+
+public sealed record AttachmentResponse(Guid Id, string Title, string? Description, long SizeBytes);
 
 /// <summary>
 /// Represents a proform item detail.

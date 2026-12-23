@@ -19,4 +19,5 @@ public interface ICurrentUserService
     /// Gets a value indicating whether the current request is authenticated.
     /// </summary>
     bool IsAuthenticated { get; }
+    bool IsCompanyOwner { get; }
 }

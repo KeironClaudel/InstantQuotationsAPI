@@ -4,6 +4,8 @@ using Microsoft.Extensions.Options;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using InstantProforms.Application.Common.Exceptions;
+using System.Net.Http.Json;
 
 namespace InstantProforms.Infrastructure.Services;
 
@@ -24,6 +26,56 @@ public sealed class SupabaseFileStorageService : IFileStorageService
 
     private readonly HttpClient _httpClient;
     private readonly SupabaseStorageSettings _settings;
+    private bool _privateBucketChecked;
+
+    private async Task<string> PrivateBucketAsync(CancellationToken ct)
+    {
+        var name = _settings.AttachmentsBucketName;
+        if (string.IsNullOrWhiteSpace(name) || name == _settings.BucketName)
+            throw new ExternalServiceException("Quotation attachments require a separate private storage bucket.");
+        var bucket = EscapePathSegment(name);
+        if (!_privateBucketChecked)
+        {
+            using var result = await _httpClient.GetAsync($"storage/v1/bucket/{bucket}", ct);
+            if (!result.IsSuccessStatusCode ||
+                !(await result.Content.ReadFromJsonAsync<JsonElement>(ct)).TryGetProperty("public", out var flag) ||
+                flag.ValueKind != JsonValueKind.False)
+                throw new ExternalServiceException("Private quotation storage is not configured.");
+            _privateBucketChecked = true;
+        }
+        return bucket;
+    }
+
+    public async Task SaveQuotationImageAsync(string path, byte[] jpeg, CancellationToken cancellationToken)
+    {
+        var bucket = await PrivateBucketAsync(cancellationToken);
+        using var content = new ByteArrayContent(jpeg);
+        content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        using var response = await _httpClient.PostAsync($"storage/v1/object/{bucket}/{EscapeObjectPath(path)}", content, cancellationToken);
+        if (!response.IsSuccessStatusCode) throw new ExternalServiceException("Quotation image upload failed.");
+    }
+
+    public async Task<byte[]> ReadQuotationImageAsync(string path, CancellationToken cancellationToken)
+    {
+        var bucket = await PrivateBucketAsync(cancellationToken);
+        using var response = await _httpClient.GetAsync($"storage/v1/object/authenticated/{bucket}/{EscapeObjectPath(path)}",
+            HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType != "image/jpeg")
+            throw new ExternalServiceException("Quotation image could not be retrieved.");
+        await response.Content.LoadIntoBufferAsync(500_000);
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    }
+
+    public async Task DeleteQuotationImageAsync(string path, CancellationToken cancellationToken)
+    {
+        var bucket = await PrivateBucketAsync(cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, $"storage/v1/object/{bucket}")
+        {
+            Content = JsonContent.Create(new { prefixes = new[] { path } })
+        };
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SupabaseFileStorageService"/> class.

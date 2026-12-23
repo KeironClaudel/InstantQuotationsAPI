@@ -37,7 +37,7 @@ public sealed class UpdateProformTests
             .ReturnsAsync(_quote);
         var protector = new Mock<ISecretProtector>();
         protector.Setup(x => x.Protect(It.IsAny<string>())).Returns("ciphertext");
-        _handler = new(_db.Object, _user.Object, protector.Object);
+        _handler = new(_db.Object, _user.Object, protector.Object, null!);
         _edit = new(_quote.Id, _quote.CreatedAtUtc, new CreateProformCommand(
             null, " Nuevo ", null, null, null, " San José ", " Privado ",
             ClientIdentificationType.PhysicalId, "1-2345-6789", ProformCurrency.Dollars,

@@ -12,6 +12,7 @@ namespace InstantProforms.Infrastructure.Services.Pdf;
 public sealed class ProformPdfDocument : IDocument
 {
     private readonly byte[]? _logoBytes;
+    private readonly IReadOnlyList<byte[]> _images;
     private readonly ProformPdfModel _data;
 
     private string PrimaryColor => string.IsNullOrWhiteSpace(_data.PrimaryColor) ? "#1B2D5A" : _data.PrimaryColor;
@@ -28,10 +29,12 @@ public sealed class ProformPdfDocument : IDocument
     /// </summary>
     /// <param name="data">The proform data.</param>
     /// <param name="logoBytes">The company logo content.</param>
-    public ProformPdfDocument(ProformPdfModel data, byte[]? logoBytes)
+    /// <param name="images">Sanitized JPEGs in the same order as the attachment metadata.</param>
+    public ProformPdfDocument(ProformPdfModel data, byte[]? logoBytes, IReadOnlyList<byte[]>? images = null)
     {
         _data = data;
         _logoBytes = logoBytes;
+        _images = images ?? [];
     }
 
     /// <inheritdoc />
@@ -88,6 +91,46 @@ public sealed class ProformPdfDocument : IDocument
                     .Element(ComposeProformContent);
             });
         });
+
+        for (var i = 0; i < _images.Count; i++)
+        {
+            var index = i;
+            var attachment = _data.Attachments![index];
+            container.Page(page =>
+            {
+                ConfigurePage(page);
+                page.Background().Element(ComposeBackground);
+                page.Content().PaddingHorizontal(60).PaddingTop(70).PaddingBottom(52).Column(column =>
+                {
+                    column.Item().Height(52).Row(row =>
+                    {
+                        row.RelativeItem().AlignMiddle().Text($"{_data.Number}   /   ANEXO {index + 1:00}")
+                            .FontSize(10).SemiBold().FontColor(PrimaryColor);
+                        row.ConstantItem(110).Element(ComposeLogo);
+                    });
+                    column.Item().PaddingTop(8).LineHorizontal(1).LineColor(PrimaryColor);
+                    column.Item().PaddingTop(10).MaxHeight(92).ScaleToFit()
+                        .Text(attachment.Title).FontSize(17).Bold().FontColor(PrimaryColor);
+                    var hasDescription = !string.IsNullOrWhiteSpace(attachment.Description);
+                    if (hasDescription)
+                    {
+                        // Bound vertical space even for pasted text with hundreds of line breaks.
+                        var caption = string.Join(" ", attachment.Description!.Split((char[]?)null,
+                            StringSplitOptions.RemoveEmptyEntries));
+                        column.Item().PaddingTop(8).MaxHeight(248).ScaleToFit().Text(caption).FontSize(10.5f);
+                    }
+                    column.Item().PaddingTop(16).ExtendVertical().AlignCenter().AlignMiddle()
+                        .Image(_images[index]).FitArea();
+                });
+                page.Footer().PaddingRight(60).PaddingBottom(25).AlignRight().Text(text =>
+                {
+                    text.DefaultTextStyle(x => x.FontSize(9).FontColor(MutedText));
+                    text.CurrentPageNumber();
+                    text.Span(" / ");
+                    text.TotalPages();
+                });
+            });
+        }
     }
 
     private static void ConfigurePage(PageDescriptor page)

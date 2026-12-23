@@ -42,4 +42,6 @@ public sealed class CurrentUserService : ICurrentUserService
     /// <inheritdoc />
     public bool IsAuthenticated =>
         _httpContextAccessor.HttpContext?.User.Identity?.IsAuthenticated ?? false;
+
+    public bool IsCompanyOwner => _httpContextAccessor.HttpContext?.User.IsInRole("Owner") == true;
 }

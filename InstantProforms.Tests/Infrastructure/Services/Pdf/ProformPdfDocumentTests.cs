@@ -3,6 +3,7 @@ using InstantProforms.Infrastructure.Services.Pdf;
 using QuestPDF.Fluent;
 using QuestPDF.Infrastructure;
 using Xunit;
+using SkiaSharp;
 
 namespace InstantProforms.Tests.Infrastructure.Services.Pdf;
 
@@ -10,6 +11,20 @@ public sealed class ProformPdfDocumentTests
 {
     [Fact]
     public void GeneratePdf_WhenEditorialSectionsExist_ReturnsDocumentBytes()
+    {
+        var bytes = Document().GeneratePdf();
+        Assert.NotEmpty(bytes);
+    }
+
+    [Fact]
+    public void GeneratePdf_AppendsExactlyOnePagePerImageIncludingLongCaptions()
+    {
+        var settings = new ImageGenerationSettings { RasterDpi = 25 };
+        var baseline = Document().GenerateImages(settings).Count();
+        Assert.Equal(baseline + 2, Document(true).GenerateImages(settings).Count());
+    }
+
+    private static ProformPdfDocument Document(bool withImages = false)
     {
         QuestPDF.Settings.License = LicenseType.Community;
 
@@ -50,11 +65,16 @@ public sealed class ProformPdfDocumentTests
                 new ProformPdfItemModel(Guid.NewGuid(), "Diseno", 1m, 100m, 100m, 1)
             });
 
-        var document = new ProformPdfDocument(model, logoBytes: null);
-
-        var bytes = document.GeneratePdf();
-
-        Assert.NotNull(bytes);
-        Assert.NotEmpty(bytes);
+        if (!withImages) return new ProformPdfDocument(model, null);
+        using var bitmap = new SKBitmap(1920, 1080);
+        bitmap.Erase(SKColors.Blue);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 85);
+        return new ProformPdfDocument(model with
+        {
+            Attachments = [
+                new("Plano", "Exterior", "photo1"),
+                new(new string('W', 150), string.Concat(Enumerable.Repeat("A\n", 750)), "photo2")
+            ]
+        }, null, [encoded.ToArray(), encoded.ToArray()]);
     }
 }

@@ -30,7 +30,11 @@ public sealed class QuestPdfProformPdfService : IProformPdfService
 
         var logoBytes = await _fileStorageService.GetBytesAsync(model.LogoFileName, cancellationToken);
 
-        var document = new ProformPdfDocument(model, logoBytes);
+        var images = new List<byte[]>();
+        foreach (var attachment in model.Attachments ?? [])
+            images.Add(await _fileStorageService.ReadQuotationImageAsync(attachment.StoragePath, cancellationToken));
+
+        var document = new ProformPdfDocument(model, logoBytes, images);
 
         return document.GeneratePdf();
     }

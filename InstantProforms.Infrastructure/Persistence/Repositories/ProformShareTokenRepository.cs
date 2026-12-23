@@ -32,6 +32,8 @@ public sealed class ProformShareTokenRepository : IProformShareTokenRepository
         return await _context.ProformShareTokens
             .Include(x => x.Proform)
             .ThenInclude(x => x.Items)
+            .Include(x => x.Proform).ThenInclude(p => p.Attachments).ThenInclude(a => a.StoredFile)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(x => x.TokenHash == tokenHash, cancellationToken);
     }
 

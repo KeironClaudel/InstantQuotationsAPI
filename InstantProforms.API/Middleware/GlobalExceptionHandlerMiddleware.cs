@@ -3,6 +3,7 @@ using System.Text.Json;
 using FluentValidation;
 using InstantProforms.Application.Common.Exceptions;
 using InstantProforms.Application.Features.Proforms.UpdateProform;
+using InstantProforms.Application.Features.Proforms;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 
@@ -97,6 +98,11 @@ public sealed class GlobalExceptionHandlerMiddleware
 
         switch (exception)
         {
+            case AttachmentAccessDeniedException:
+                problem.Title = "Forbidden";
+                problem.Status = StatusCodes.Status403Forbidden;
+                problem.Detail = "You cannot manage attachments for this quotation.";
+                break;
             case ProformConflictException:
             case DbUpdateConcurrencyException:
                 problem.Title = "Conflict";

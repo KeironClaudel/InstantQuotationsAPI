@@ -14,20 +14,25 @@ public sealed class CreateProformCommandHandler
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUserService;
     private readonly ISecretProtector _secretProtector;
+    private readonly AttachmentWriter _attachments;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CreateProformCommandHandler"/> class.
     /// </summary>
     /// <param name="unitOfWork">The unit of work.</param>
     /// <param name="currentUserService">The current user service.</param>
+    /// <param name="secretProtector">Protects the client identification snapshot.</param>
+    /// <param name="attachments">Handles private attachments in the same unit of work.</param>
     public CreateProformCommandHandler(
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUserService,
-        ISecretProtector secretProtector)
+        ISecretProtector secretProtector,
+        AttachmentWriter attachments)
     {
         _unitOfWork = unitOfWork;
         _currentUserService = currentUserService;
         _secretProtector = secretProtector;
+        _attachments = attachments;
     }
 
     /// <inheritdoc />
@@ -78,6 +83,7 @@ public sealed class CreateProformCommandHandler
         {
             Id = Guid.NewGuid(),
             CompanyId = companyId,
+            CreatedByUserId = _currentUserService.UserId ?? throw new UnauthorizedAccessException(),
             Number = nextNumber,
             IssuedAtUtc = utcNow,
             CreatedAtUtc = utcNow,
@@ -86,7 +92,10 @@ public sealed class CreateProformCommandHandler
         ProformWriter.Apply(proform, request, _secretProtector, utcNow, selectedClient);
 
         await _unitOfWork.Proforms.AddAsync(proform, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        if (request.Attachments is null)
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        else
+            await _attachments.SaveAsync(proform, request.Attachments, cancellationToken);
 
         return ProformWriter.ToResponse(proform);
     }

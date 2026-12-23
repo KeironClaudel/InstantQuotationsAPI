@@ -303,6 +303,9 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Currency")
                         .HasColumnType("integer");
 
@@ -360,12 +363,54 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ClientId");
 
+                    b.HasIndex("CreatedByUserId");
+
                     b.HasIndex("CompanyId", "CreatedAtUtc");
 
                     b.HasIndex("CompanyId", "Number")
                         .IsUnique();
 
                     b.ToTable("Proforms", (string)null);
+                });
+
+            modelBuilder.Entity("InstantProforms.Domain.Entities.ProformAttachment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1500)
+                        .HasColumnType("character varying(1500)");
+
+                    b.Property<Guid>("ProformId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("StoredFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProformId");
+
+                    b.HasIndex("StoredFileId")
+                        .IsUnique();
+
+                    b.ToTable("ProformAttachments", (string)null);
                 });
 
             modelBuilder.Entity("InstantProforms.Domain.Entities.ProformItem", b =>
@@ -704,9 +749,31 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("InstantProforms.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Client");
 
                     b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("InstantProforms.Domain.Entities.ProformAttachment", b =>
+                {
+                    b.HasOne("InstantProforms.Domain.Entities.Proform", null)
+                        .WithMany("Attachments")
+                        .HasForeignKey("ProformId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("InstantProforms.Domain.Entities.StoredFile", "StoredFile")
+                        .WithOne()
+                        .HasForeignKey("InstantProforms.Domain.Entities.ProformAttachment", "StoredFileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("StoredFile");
                 });
 
             modelBuilder.Entity("InstantProforms.Domain.Entities.ProformItem", b =>
@@ -777,6 +844,8 @@ namespace InstantProforms.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("InstantProforms.Domain.Entities.Proform", b =>
                 {
+                    b.Navigation("Attachments");
+
                     b.Navigation("Items");
 
                     b.Navigation("ShareTokens");

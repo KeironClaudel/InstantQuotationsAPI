@@ -20,6 +20,8 @@ public sealed class SupabaseStorageSettings
     /// </summary>
     public string BucketName { get; set; } = "company-assets";
 
+    public string AttachmentsBucketName { get; set; } = "quotation-attachments";
+
     /// <summary>
     /// Gets or sets the folder prefix used for company logos.
     /// </summary>

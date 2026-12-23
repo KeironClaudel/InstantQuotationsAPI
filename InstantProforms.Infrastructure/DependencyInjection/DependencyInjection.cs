@@ -7,6 +7,7 @@ using InstantProforms.Application.Common.Models;
 using InstantProforms.Infrastructure.Persistence;
 using InstantProforms.Infrastructure.Persistence.Repositories;
 using InstantProforms.Infrastructure.Services;
+using InstantProforms.Application.Features.Proforms;
 
 namespace InstantProforms.Infrastructure.DependencyInjection;
 
@@ -46,6 +47,8 @@ public static class DependencyInjection
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IProformRepository, ProformRepository>();
         services.AddScoped<IProformPdfService, QuestPdfProformPdfService>();
+        services.AddScoped<AttachmentWriter>();
+        services.AddScoped<IQuotationImageProcessor, ScannedImageProcessor>();
         services.Configure<ResendSettings>(configuration.GetSection("ResendSettings"));
         services.Configure<SecretProtectionSettings>(configuration.GetSection("SecretProtectionSettings"));
         services.Configure<SupabaseStorageSettings>(configuration.GetSection("SupabaseStorage"));

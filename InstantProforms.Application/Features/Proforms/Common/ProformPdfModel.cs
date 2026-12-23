@@ -35,7 +35,10 @@ public sealed record ProformPdfModel(
     string? PaymentConditions,
     decimal Subtotal,
     decimal Total,
-    IReadOnlyCollection<ProformPdfItemModel> Items);
+    IReadOnlyCollection<ProformPdfItemModel> Items,
+    IReadOnlyList<ProformPdfAttachment>? Attachments = null);
+
+public sealed record ProformPdfAttachment(string Title, string? Description, string StoragePath);
 
 /// <summary>
 /// Represents a line item in a proform PDF.

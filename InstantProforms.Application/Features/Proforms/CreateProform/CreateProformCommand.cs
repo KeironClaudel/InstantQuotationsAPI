@@ -21,7 +21,8 @@ public sealed record CreateProformCommand(
     string? ScopeOfWork,
     string? ServiceConditions,
     string? PaymentConditions,
-    IReadOnlyCollection<CreateProformItemModel> Items) : IRequest<CreateProformResponse>;
+    IReadOnlyCollection<CreateProformItemModel> Items,
+    IReadOnlyList<AttachmentInput>? Attachments = null) : IRequest<CreateProformResponse>;
 
 /// <summary>
 /// Represents a line item to be created inside a proform.

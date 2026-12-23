@@ -9,7 +9,8 @@ namespace InstantProforms.Application.Features.Proforms.UpdateProform;
 public sealed class UpdateProformCommandHandler(
     IUnitOfWork unitOfWork,
     ICurrentUserService currentUser,
-    ISecretProtector protector) : IRequestHandler<UpdateProformCommand, CreateProformResponse?>
+    ISecretProtector protector,
+    AttachmentWriter attachments) : IRequestHandler<UpdateProformCommand, CreateProformResponse?>
 {
     public async Task<CreateProformResponse?> Handle(UpdateProformCommand request, CancellationToken cancellationToken)
     {
@@ -45,7 +46,10 @@ public sealed class UpdateProformCommandHandler(
         var now = DateTime.UtcNow;
         ProformWriter.Apply(proform, request.Quotation, protector, now);
         proform.UpdatedAtUtc = now;
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        if (request.Quotation.Attachments is null)
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        else
+            await attachments.SaveAsync(proform, request.Quotation.Attachments, cancellationToken);
         return ProformWriter.ToResponse(proform);
     }
 }
