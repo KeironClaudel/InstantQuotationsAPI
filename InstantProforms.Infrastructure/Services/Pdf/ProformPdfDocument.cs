@@ -97,17 +97,23 @@ public sealed class ProformPdfDocument : IDocument
         {
             var index = i++;
             var attachment = _data.Attachments![index];
-            while (attachment.SectionId != null && i < _images.Count &&
+            // Plans get independent page descriptors so orientation can vary within a section.
+            if (index == 0 || attachment.SectionId == null || attachment.SectionId != _data.Attachments[index - 1].SectionId)
+                sectionNumber++;
+            while (!attachment.KeepOriginalResolution && attachment.SectionId != null && i < _images.Count &&
                    _data.Attachments[i].SectionId == attachment.SectionId) i++;
-            var number = ++sectionNumber;
-            var photos = _images.Skip(index).Take(i - index).ToArray();
+            var number = sectionNumber;
+            var pages = new AttachmentPages(_images.Skip(index).Take(i - index).ToArray(), attachment.KeepOriginalResolution);
+            var landscape = pages.IsLandscape;
+            var inset = landscape ? 48 : 60;
             container.Page(page =>
             {
-                ConfigurePage(page);
-                page.Background().Element(ComposeBackground);
-                page.Header().PaddingHorizontal(60).PaddingTop(70).Column(column =>
+                ConfigurePage(page, landscape);
+                var background = page.Background();
+                (landscape ? background.RotateRight() : background).Element(ComposeBackground);
+                page.Header().PaddingHorizontal(inset).PaddingTop(landscape ? 32 : 70).Column(column =>
                 {
-                    column.Item().Height(52).Row(row =>
+                    column.Item().Height(landscape ? 36 : 52).Row(row =>
                     {
                         row.RelativeItem().AlignMiddle().Text($"{_data.Number}   /   ANEXO {number:00}")
                             .FontSize(10).SemiBold().FontColor(PrimaryColor);
@@ -122,12 +128,12 @@ public sealed class ProformPdfDocument : IDocument
                         // Bound vertical space even for pasted text with hundreds of line breaks.
                         var caption = string.Join(" ", attachment.Description!.Split((char[]?)null,
                             StringSplitOptions.RemoveEmptyEntries));
-                        column.Item().PaddingTop(8).MaxHeight(248).ScaleToFit().Text(caption).FontSize(10.5f);
+                        column.Item().PaddingTop(8).MaxHeight(landscape ? 160 : 248).ScaleToFit().Text(caption).FontSize(10.5f);
                     }
                 });
-                page.Content().PaddingHorizontal(60).PaddingTop(16).PaddingBottom(52)
-                    .Dynamic(new AttachmentPages(photos, attachment.KeepOriginalResolution));
-                page.Footer().PaddingRight(60).PaddingBottom(25).AlignRight().Text(text =>
+                page.Content().PaddingHorizontal(inset).PaddingTop(16).PaddingBottom(landscape ? 20 : 52)
+                    .Dynamic(pages);
+                page.Footer().PaddingRight(inset).PaddingBottom(25).AlignRight().Text(text =>
                 {
                     text.DefaultTextStyle(x => x.FontSize(9).FontColor(MutedText));
                     text.CurrentPageNumber();
@@ -138,9 +144,9 @@ public sealed class ProformPdfDocument : IDocument
         }
     }
 
-    private static void ConfigurePage(PageDescriptor page)
+    private static void ConfigurePage(PageDescriptor page, bool landscape = false)
     {
-        page.Size(PageSizes.A4);
+        page.Size(landscape ? PageSizes.A4.Landscape() : PageSizes.A4);
         page.Margin(0);
         page.DefaultTextStyle(x => x.FontSize(12.5f).FontColor(BlackText));
     }

@@ -58,6 +58,25 @@ public sealed class ProformPdfDocumentTests
     }
 
     [Fact]
+    public void PlanOrientationIsPerImageEvenWithinOneSectionAndResetsForPhotos()
+    {
+        var section = Guid.NewGuid();
+        var plan = new ProformPdfAttachment("Planos", new string('W', 1500), "a.png", section, true);
+        var photo = new ProformPdfAttachment("Fotos", null, "photo.jpg", Guid.NewGuid());
+        var document = Document(true, [plan, plan, plan, plan, photo], dimensions:
+            [(1600, 900), (900, 1600), (800, 800), (1600, 900), (1600, 900)]);
+        var pages = document.GenerateImages(new ImageGenerationSettings { RasterDpi = 36 })
+            .Select(bytes =>
+            {
+                using var page = SKBitmap.Decode(bytes);
+                return page.Width > page.Height;
+            }).ToArray();
+        Assert.All(pages[..^5], landscape => Assert.False(landscape));
+        Assert.Equal(new[] { true, false, false, true, false }, pages[^5..]);
+        Assert.NotEmpty(document.GeneratePdf());
+    }
+
+    [Fact]
     public void PdfRetainsFullPlanDimensionsEvenAboveTheDefaultRasterDpi()
     {
         var plan = new ProformPdfAttachment("Planos", null, "plan.png", Guid.NewGuid(), true);
@@ -68,7 +87,7 @@ public sealed class ProformPdfDocumentTests
     }
 
     private static ProformPdfDocument Document(bool withImages = false, ProformPdfAttachment[]? entries = null,
-        bool fullSize = false)
+        bool fullSize = false, (int Width, int Height)[]? dimensions = null)
     {
         QuestPDF.Settings.License = LicenseType.Community;
 
@@ -110,6 +129,14 @@ public sealed class ProformPdfDocumentTests
             });
 
         if (!withImages) return new ProformPdfDocument(model, null);
+        if (dimensions != null)
+            return new ProformPdfDocument(model with { Attachments = entries }, null, dimensions.Select(size =>
+            {
+                using var image = new SKBitmap(size.Width, size.Height);
+                image.Erase(SKColors.Blue);
+                using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+                return png.ToArray();
+            }).ToList());
         using var bitmap = fullSize ? new SKBitmap(3200, 450) : new SKBitmap(1920, 1080);
         bitmap.Erase(SKColors.Blue);
         using var encoded = bitmap.Encode(fullSize ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg, 85);

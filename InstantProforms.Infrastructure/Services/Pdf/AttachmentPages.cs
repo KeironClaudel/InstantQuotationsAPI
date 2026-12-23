@@ -17,6 +17,9 @@ internal sealed class AttachmentPages(IReadOnlyList<byte[]> images, bool plans) 
         return (float)codec.Info.Height / codec.Info.Width;
     }).ToArray();
 
+    // Stored images have already been corrected for EXIF rotation.
+    public bool IsLandscape => plans && _ratios[0] < 1;
+
     public DynamicComponentComposeResult Compose(DynamicContext context)
     {
         var first = State;
