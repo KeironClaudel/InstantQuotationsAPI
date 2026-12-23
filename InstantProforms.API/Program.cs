@@ -5,6 +5,9 @@ using InstantProforms.Application.Common.Interfaces;
 using InstantProforms.Application.Common.Models;
 using InstantProforms.Application.DependencyInjection;
 using InstantProforms.Infrastructure.DependencyInjection;
+using InstantProforms.Infrastructure.Persistence;
+using InstantProforms.Infrastructure.Services;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
@@ -111,6 +114,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
         options.Events = new JwtBearerEvents
         {
+            OnTokenValidated = async context =>
+            {
+                var claims = context.Principal;
+                if (!Guid.TryParse(claims?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ||
+                    !Guid.TryParse(claims?.FindFirstValue("companyId"), out var company) ||
+                    !await SessionAccess.IsCurrentAsync(context.HttpContext.RequestServices.GetRequiredService<AppDbContext>(),
+                        id, company, claims?.FindFirstValue(ClaimTypes.Role),
+                        claims?.FindFirstValue("accountVersion"), context.HttpContext.RequestAborted))
+                    context.Fail("Session is no longer current.");
+            },
             OnMessageReceived = context =>
             {
                 if (context.Request.Cookies.TryGetValue("accessToken", out var token))

@@ -247,6 +247,21 @@ Cada sección empieza en una página nueva al final del PDF. El título y la des
 2. Crea un bucket **privado** en Supabase Storage llamado `quotation-attachments` (configurable con `SupabaseStorage__AttachmentsBucketName`), separado del bucket de logos. Configura `image/jpeg` e `image/png` como formatos permitidos, con un límite de 10 MiB por objeto. Reserva las operaciones de almacenamiento para la API con la clave de servicio del servidor. Revisa que las políticas existentes no permitan acceso directo a clientes.
 3. Para activar el escaneo antivirus, configura `Attachments__ClamAvHost` y, si corresponde, `Attachments__ClamAvPort` (3310 por defecto) con un servicio ClamAV en una red privada de confianza. Si falta el host se omite el escaneo. Si está configurado y el servicio no responde, se rechaza la carga.
 
+#### Usuarios y permisos
+
+Desde **Configuración → Usuarios y permisos**, el propietario puede consultar los usuarios de su empresa, invitarlos, cambiar su rol y desactivar o reactivar sus cuentas. Los roles asignables son `Admin` y `Employee`. El administrador puede editar la empresa y su logo. El empleado trabaja con cotizaciones y clientes. Solo el propietario de la empresa configura sus credenciales de correo y gestiona el equipo. La administración de plataforma sigue siendo independiente.
+
+**Instalación**. Después de las migraciones de EF, aplica una vez `supabase/migrations/company_team.sql` como propietario de la base de datos. Se requiere acceso interno al esquema privado `company_team`. La tabla de invitaciones usa RLS sin políticas de acceso para clientes. El índice único de correo normalizado coincide con el inicio de sesión por correo. Comprueba que no haya correos duplicados entre empresas antes de aplicar la migración a otro entorno.
+
+La invitación utiliza Resend de la empresa y el origen de `PasswordResetSettings__ResetUrl`, que debe apuntar al frontend HTTPS (HTTP se admite en localhost). La ruta es `/accept-invitation`. El enlace vence en 48 horas, se almacena solo el hash del token y reenviar invalida el anterior. La cuenta se crea al aceptar. Cancelar cierra la invitación y desactivar conserva la cuenta y sus datos. Si falla el correo, revisa la configuración y las invitaciones pendientes antes de reenviar.
+
+- `GET /api/company/team` devuelve los miembros y las invitaciones abiertas de la empresa autenticada.
+- `POST /api/company/team/invitations` recibe `email` y `role`. Usa `POST /api/company/team/invitations/{id}/resend` para reenviar o `DELETE /api/company/team/invitations/{id}` para cancelar.
+- `PATCH /api/company/team/members/{id}` acepta un único campo, `role` o `isActive`. Cambiarlo invalida las sesiones y los enlaces de recuperación pendientes. No permite modificar al propietario.
+- `POST /api/public/team/accept` recibe `token`, `fullName` y `password`. El correo, el rol y la empresa se obtienen de la invitación. El usuario inicia sesión después.
+
+La prueba `CompanyTeamTests` usa la misma base local desechable que las pruebas de adjuntos y simula el correo. No requiere credenciales de envío reales.
+
 #### Revisión y reintentos de adjuntos
 
 El propietario activo puede autorizar eliminaciones individuales mediante `POST /api/company/attachments/{id}/approve`. El campo `confirmId` debe coincidir con el identificador del caso. Se exige el rol Owner en la sesión y se vuelve a comprobar la propiedad de la empresa en la base de datos al registrar la decisión. Solo se admiten casos de esa empresa en revisión desde hace al menos siete días. La autorización queda asociada al usuario y la eliminación se encola para la tarea diaria. Conservar, reabrir y ejecutar el escaneo global requieren administración de plataforma.

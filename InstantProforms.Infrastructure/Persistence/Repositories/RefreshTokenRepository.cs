@@ -32,7 +32,8 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
         return await _context.RefreshTokens
             .Include(x => x.User)
             .ThenInclude(x => x.Role)
-            .FirstOrDefaultAsync(x => x.Token == tokenHash, cancellationToken);
+            .FirstOrDefaultAsync(x => x.Token == tokenHash && x.User.Company.IsActive && x.User.Role.IsActive
+                && (x.User.UpdatedAtUtc == null || x.CreatedAtUtc >= x.User.UpdatedAtUtc), cancellationToken);
     }
 
     /// <inheritdoc />

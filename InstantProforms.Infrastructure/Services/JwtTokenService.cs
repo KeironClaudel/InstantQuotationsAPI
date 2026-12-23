@@ -28,6 +28,7 @@ public sealed class JwtTokenService : IJwtTokenService
             new(JwtRegisteredClaimNames.Email, user.Email),
             new("companyId", user.CompanyId.ToString()),
             new(ClaimTypes.Role, user.Role.Name),
+            new("accountVersion", SessionAccess.Version(user.UpdatedAtUtc)),
             new(ClaimTypes.Name, user.FullName)
         };
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.SecretKey));

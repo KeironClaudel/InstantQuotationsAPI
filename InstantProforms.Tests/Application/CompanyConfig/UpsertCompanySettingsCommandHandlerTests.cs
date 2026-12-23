@@ -35,6 +35,7 @@ public sealed class UpsertCompanySettingsCommandHandlerTests
         var currentUserService = new Mock<ICurrentUserService>(MockBehavior.Strict);
         currentUserService.SetupGet(x => x.IsAuthenticated).Returns(true);
         currentUserService.SetupGet(x => x.CompanyId).Returns(companyId);
+        currentUserService.SetupGet(x => x.IsCompanyOwner).Returns(true);
 
         var protector = CreateProtector();
         var handler = new UpsertCompanySettingsCommandHandler(
@@ -71,6 +72,14 @@ public sealed class UpsertCompanySettingsCommandHandlerTests
         Assert.Equal("noreply@eco.test", protector.Unprotect(settings.ResendSenderEmailEncrypted!));
         Assert.Equal("Eco Team", protector.Unprotect(settings.ResendSenderNameEncrypted!));
         Assert.Equal("support@eco.test", protector.Unprotect(settings.ResendReplyToEmailEncrypted!));
+
+        currentUserService.SetupGet(x => x.IsCompanyOwner).Returns(false);
+        await handler.Handle(command with { DisplayName = "New name", ClearResendApiKey = true,
+            ResendSenderEmail = "other@example.com", ResendReplyToEmail = null }, default);
+        Assert.Equal("New name", settings.DisplayName);
+        Assert.Equal("re_live_key", protector.Unprotect(settings.ResendApiKeyEncrypted!));
+        Assert.Equal("noreply@eco.test", protector.Unprotect(settings.ResendSenderEmailEncrypted!));
+        Assert.Equal("support@eco.test", protector.Unprotect(settings.ResendReplyToEmailEncrypted!));
     }
 
     [Fact]
@@ -101,6 +110,7 @@ public sealed class UpsertCompanySettingsCommandHandlerTests
         var currentUserService = new Mock<ICurrentUserService>(MockBehavior.Strict);
         currentUserService.SetupGet(x => x.IsAuthenticated).Returns(true);
         currentUserService.SetupGet(x => x.CompanyId).Returns(companyId);
+        currentUserService.SetupGet(x => x.IsCompanyOwner).Returns(true);
 
         var handler = new UpsertCompanySettingsCommandHandler(
             unitOfWork.Object,

@@ -24,7 +24,7 @@ public sealed class UserRepository : IUserRepository
     public async Task<bool> EmailExistsAsync(string email, CancellationToken cancellationToken)
     {
         return await _context.Users
-            .AnyAsync(x => x.Email == email, cancellationToken);
+            .AnyAsync(x => x.Email.Trim().ToLower() == email.Trim().ToLower(), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -32,7 +32,8 @@ public sealed class UserRepository : IUserRepository
     {
         return await _context.Users
             .Include(x => x.Role)
-            .FirstOrDefaultAsync(x => x.Email == email && x.IsActive, cancellationToken);
+            .FirstOrDefaultAsync(x => x.Email.Trim().ToLower() == email.Trim().ToLower()
+                && x.IsActive && x.Role.IsActive && x.Company.IsActive, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -54,6 +55,6 @@ public sealed class UserRepository : IUserRepository
     {
         return await _context.Users
             .Include(x => x.Role)
-            .FirstOrDefaultAsync(x => x.Email == email, cancellationToken);
+            .FirstOrDefaultAsync(x => x.Email.Trim().ToLower() == email.Trim().ToLower(), cancellationToken);
     }
 }

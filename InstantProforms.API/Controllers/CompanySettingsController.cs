@@ -40,6 +40,9 @@ public sealed class CompanySettingsController : ControllerBase
         var response = await _sender.Send(new GetCompanySettingsQuery(), cancellationToken);
         var logoUrl = BuildLogoEndpointUrl(response.LogoFileName);
 
+        if (!User.IsInRole("Owner"))
+            response = response with { HasResendApiKeyConfigured = false, ResendSenderEmail = null,
+                ResendSenderName = null, ResendReplyToEmail = null };
         return Ok(response with { LogoUrl = logoUrl });
     }
 
@@ -71,6 +74,7 @@ public sealed class CompanySettingsController : ControllerBase
     /// <param name="request">The request payload.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The upsert result.</returns>
+    [Authorize(Roles = "Owner,Admin")]
     [HttpPut]
     [ProducesResponseType(typeof(UpsertCompanySettingsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<UpsertCompanySettingsResponse>> Upsert(
@@ -81,6 +85,7 @@ public sealed class CompanySettingsController : ControllerBase
         return Ok(response);
     }
 
+    [Authorize(Roles = "Owner,Admin")]
     [HttpPut("logo")]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

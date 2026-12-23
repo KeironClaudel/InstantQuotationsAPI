@@ -18,6 +18,7 @@ using Xunit;
 
 namespace InstantProforms.Tests.Api;
 
+[Collection("Isolated PostgreSQL")]
 public class AttachmentReviewTests
 {
     [Theory]

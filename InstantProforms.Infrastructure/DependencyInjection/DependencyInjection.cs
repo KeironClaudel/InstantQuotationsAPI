@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IFileStorageService>(serviceProvider => serviceProvider.GetRequiredService<SupabaseFileStorageService>());
         services.AddScoped<IStoredFileRepository, StoredFileRepository>();
         services.AddScoped<IAttachmentReviewService, AttachmentReviewService>();
+        services.AddScoped<ICompanyTeamService, CompanyTeamService>();
         services.AddScoped<ICsrfTokenService, CsrfTokenService>();
 
         return services;

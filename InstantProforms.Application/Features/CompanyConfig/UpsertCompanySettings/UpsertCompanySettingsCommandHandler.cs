@@ -74,17 +74,21 @@ public sealed class UpsertCompanySettingsCommandHandler
         settings.CurrencySymbol = request.CurrencySymbol;
         settings.TaxPercentage = request.TaxPercentage;
         settings.TaxLabel = request.TaxLabel;
-        settings.ResendSenderEmailEncrypted = ProtectOrNull(request.ResendSenderEmail);
-        settings.ResendSenderNameEncrypted = ProtectOrNull(request.ResendSenderName);
-        settings.ResendReplyToEmailEncrypted = ProtectOrNull(request.ResendReplyToEmail);
+        // Admins may update branding and business data without overwriting delivery credentials.
+        if (_currentUserService.IsCompanyOwner)
+        {
+            settings.ResendSenderEmailEncrypted = ProtectOrNull(request.ResendSenderEmail);
+            settings.ResendSenderNameEncrypted = ProtectOrNull(request.ResendSenderName);
+            settings.ResendReplyToEmailEncrypted = ProtectOrNull(request.ResendReplyToEmail);
 
-        if (request.ClearResendApiKey)
-        {
-            settings.ResendApiKeyEncrypted = null;
-        }
-        else if (!string.IsNullOrWhiteSpace(request.ResendApiKey))
-        {
-            settings.ResendApiKeyEncrypted = _secretProtector.Protect(request.ResendApiKey.Trim());
+            if (request.ClearResendApiKey)
+            {
+                settings.ResendApiKeyEncrypted = null;
+            }
+            else if (!string.IsNullOrWhiteSpace(request.ResendApiKey))
+            {
+                settings.ResendApiKeyEncrypted = _secretProtector.Protect(request.ResendApiKey.Trim());
+            }
         }
 
         settings.UpdatedAtUtc = DateTime.UtcNow;
