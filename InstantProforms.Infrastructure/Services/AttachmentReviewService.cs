@@ -6,7 +6,22 @@ namespace InstantProforms.Infrastructure.Services;
 
 public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReviewService
 {
-    public async Task<ReviewPage> ListAsync(int page, CancellationToken ct)
+    public Task<bool> IsActiveMemberAsync(Guid userId, Guid companyId, CancellationToken ct) =>
+        db.Users.AnyAsync(u => u.Id == userId && u.CompanyId == companyId && u.IsActive && u.Company.IsActive, ct);
+
+    public Task<string?> CompanyPathAsync(Guid companyId, Guid id, CancellationToken ct) =>
+        db.Database.SqlQuery<string>($"""
+            select object_path as "Value" from attachment_ops.review
+            where id={id} and company_id={companyId} and status in ('review','kept','pending')
+            """).SingleOrDefaultAsync(ct);
+
+    public Task<ReviewPage> ListCompanyAsync(Guid companyId, int page, CancellationToken ct) =>
+        ListCoreAsync(companyId, false, page, ct);
+
+    public Task<ReviewPage> ListAsync(int page, CancellationToken ct) =>
+        ListCoreAsync(Guid.Empty, true, page, ct);
+
+    private async Task<ReviewPage> ListCoreAsync(Guid companyId, bool global, int page, CancellationToken ct)
     {
         const int pageSize = 25;
         var totals = await db.Database.SqlQuery<ReviewTotals>($"""
@@ -16,15 +31,17 @@ public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReview
                 count(*) filter(where status='pending') as "Pending",
                 count(*) filter(where status='kept') as "Kept"
             from attachment_ops.review
+            where {global} or (company_id={companyId} and status in ('review','kept','pending'))
             """).SingleAsync(ct);
         var files = await db.Database.SqlQuery<ReviewFile>($"""
             select id as "Id", right(split_part(object_path,'/',-1),100) as "FileName",
                 company_name as "CompanyName", quote_id as "QuoteId", quote_number as "QuoteNumber", bytes as "SizeBytes",
                 created_at as "CreatedAt", first_seen as "FirstSeen", eligible_at as "EligibleAt",
-                status='review' and eligible_at <= now() as "CanApprove",
+                {global} and status='review' and eligible_at <= now() as "CanApprove",
                 status as "Status", origin as "Origin", attempts as "Attempts",
                 last_attempt as "LastAttempt", last_result as "LastResult"
             from attachment_ops.review
+            where {global} or (company_id={companyId} and status in ('review','kept','pending'))
             order by case status when 'review' then 0 when 'blocked' then 1 when 'pending' then 2 else 3 end, first_seen, id
             limit {pageSize} offset {((long)page - 1) * pageSize}
             """).ToListAsync(ct);

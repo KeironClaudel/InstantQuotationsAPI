@@ -249,6 +249,10 @@ Cada sección empieza en una página nueva al final del PDF. El título y la des
 
 #### Revisión y reintentos de adjuntos
 
+Todos los miembros activos pueden consultar los archivos huérfanos de su propia empresa desde **Menú de cuenta → Archivos huérfanos**. La API comprueba la pertenencia y el estado de la cuenta y de la empresa en cada petición. El listado `GET /api/company/attachments?page=1` y sus totales se limitan a esa empresa. Los casos bloqueados o sin empresa identificable quedan reservados para la revisión global.
+
+`GET /api/company/attachments/{id}/preview` valida la empresa y la versión del objeto, reconstruye una vista previa JPEG y vuelve a verificar el caso antes de responder. No expone rutas de Storage. Los miembros tienen acceso de lectura incluso si no crearon la cotización. Los administradores pueden cambiar de la vista global a **Mi empresa** para abrir estas vistas previas.
+
 El administrador de plataforma accede desde **Menú de cuenta → Archivos huérfanos**. La API aplica `PlatformAdminOnly` a `GET /api/admin/attachments?page=1`, `POST /api/admin/attachments/scan` y `POST /api/admin/attachments/{id}/decision`. Se muestran metadatos de todas las empresas, sin enlaces a los archivos. Cada decisión registra el usuario y la fecha. Se admite `keep`, `reopen` o `approve` en `action`. Para autorizar el borrado también se exige el mismo UUID en `confirmId`. Un 409 requiere volver a consultar el caso.
 
 - Eliminar o reemplazar un adjunto registra la retirada en la transacción de la cotización. Tras confirmar la transacción, la API intenta eliminar el objeto de inmediato. Si queda en Storage se reintenta desde el séptimo día.

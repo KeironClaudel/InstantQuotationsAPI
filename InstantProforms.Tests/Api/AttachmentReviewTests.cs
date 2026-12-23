@@ -3,7 +3,11 @@ using System.Security.Claims;
 using InstantProforms.Api.Authorization;
 using InstantProforms.Api.Controllers;
 using InstantProforms.Application.Common.Interfaces;
+using InstantProforms.Application.Features.Proforms;
 using InstantProforms.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using SkiaSharp;
 using InstantProforms.Infrastructure.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -46,6 +50,55 @@ public class AttachmentReviewTests
         Assert.IsType<ConflictResult>(await controller.Decide(id, new("approve", id), default));
     }
 
+    [Fact]
+    public async Task CompanyReviewRejectsStaleMembershipAndHasNoWriteEndpoints()
+    {
+        var type = typeof(CompanyAttachmentReviewController);
+        Assert.NotNull(type.GetCustomAttribute<AuthorizeAttribute>());
+        Assert.All(type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly),
+            m => Assert.NotNull(m.GetCustomAttribute<HttpGetAttribute>()));
+        var actor = Guid.NewGuid();
+        var company = Guid.NewGuid();
+        var user = Mock.Of<ICurrentUserService>(u => u.UserId == actor && u.CompanyId == company);
+        var review = new Mock<IAttachmentReviewService>();
+        var storage = new Mock<IFileStorageService>(MockBehavior.Strict);
+        var controller = new CompanyAttachmentReviewController(review.Object, user, storage.Object,
+            Mock.Of<IQuotationImageProcessor>());
+        Assert.IsType<ForbidResult>((await controller.List(default)).Result);
+        Assert.IsType<ForbidResult>(await controller.Preview(Guid.NewGuid(), default));
+        review.Verify(x => x.ListCompanyAsync(It.IsAny<Guid>(), It.IsAny<int>(), default), Times.Never);
+    }
+
+    [Fact]
+    public async Task NonOwnerSeesOnlyAuthorizedPreviewAsNormalizedJpeg()
+    {
+        var company = Guid.NewGuid();
+        var actor = Guid.NewGuid();
+        var id = Guid.NewGuid();
+        var user = Mock.Of<ICurrentUserService>(u => u.UserId == actor && u.CompanyId == company && !u.IsCompanyOwner);
+        var service = new Mock<IAttachmentReviewService>();
+        service.Setup(x => x.IsActiveMemberAsync(actor, company, default)).ReturnsAsync(true);
+        var path = $"{company:N}/{Guid.NewGuid():N}/{Guid.NewGuid():N}/{Guid.NewGuid():N}.png";
+        service.Setup(x => x.CompanyPathAsync(company, id, default)).ReturnsAsync(path);
+        var storage = new Mock<IFileStorageService>(MockBehavior.Strict);
+        using var bitmap = new SKBitmap(64, 64);
+        bitmap.Erase(SKColors.Green);
+        using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        storage.Setup(s => s.ReadQuotationImageAsync(path, default)).ReturnsAsync(png.ToArray());
+        var controller = new CompanyAttachmentReviewController(service.Object, user, storage.Object,
+            new ScannedImageProcessor(new ConfigurationBuilder().Build()))
+            { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+        Assert.IsType<NotFoundResult>(await controller.Preview(Guid.NewGuid(), default));
+        storage.VerifyNoOtherCalls();
+        var preview = Assert.IsType<FileContentResult>(await controller.Preview(id, default));
+        Assert.Equal("image/jpeg", preview.ContentType);
+        Assert.Equal(0xff, preview.FileContents[0]);
+        Assert.Equal(0xd8, preview.FileContents[1]);
+        Assert.Equal("nosniff", controller.Response.Headers.XContentTypeOptions.ToString());
+        await controller.List(default);
+        service.Verify(x => x.ListCompanyAsync(company, 1, default), Times.Once);
+    }
+
     private sealed class LocalPostgresFact : FactAttribute
     {
         public LocalPostgresFact()
@@ -84,6 +137,49 @@ public class AttachmentReviewTests
         Assert.False(item.CanApprove);
         Assert.True(await service.DecideAsync(item.Id, "keep", Guid.NewGuid(), default));
         Assert.Equal(1, (await service.ListAsync(1, default)).Totals.Kept);
+        var companyA = Guid.Parse(new string('a', 32));
+        var companyB = Guid.Parse(new string('c', 32));
+        var actor = Guid.NewGuid();
+        await db.Database.ExecuteSqlRawAsync("""
+            alter table "Companies" add "IsActive" boolean;
+            create table "Users" ("Id" uuid primary key, "CompanyId" uuid, "IsActive" boolean);
+            """);
+        await db.Database.ExecuteSqlAsync($"""
+            insert into "Companies" ("Id","Name","IsActive") values ({companyA},'Company A',true),({companyB},'Company B',true);
+            insert into "Users" values ({actor},{companyA},true);
+            """);
+        Assert.True(await service.IsActiveMemberAsync(actor, companyA, default));
+        Assert.False(await service.IsActiveMemberAsync(actor, companyB, default));
+        await db.Database.ExecuteSqlRawAsync("""update "Users" set "IsActive"=false""");
+        Assert.False(await service.IsActiveMemberAsync(actor, companyA, default));
+        await db.Database.ExecuteSqlRawAsync("""
+            update "Users" set "IsActive"=true;
+            update "Companies" set "IsActive"=false;
+            """);
+        Assert.False(await service.IsActiveMemberAsync(actor, companyA, default));
+        await db.Database.ExecuteSqlRawAsync("""update "Companies" set "IsActive"=true""");
+        await db.Database.ExecuteSqlRawAsync("""
+            insert into storage.objects(bucket_id,name,created_at) values
+            ('quotation-attachments',repeat(repeat('c',32)||'/',3)||repeat('d',32)||'.jpg',now()-interval '1 hour'),
+            ('quotation-attachments','unattributed.png',now()-interval '1 hour');
+            update attachment_ops.cases set first_seen=now()-interval '8 days';
+            """);
+        await service.ScanAsync(default);
+        Assert.True(await service.DecideAsync(item.Id, "reopen", Guid.NewGuid(), default));
+        var global = await service.ListAsync(1, default);
+        Assert.Equal(3, global.Totals.Count);
+        Assert.True(global.Files.Single(f => f.Id == item.Id).CanApprove);
+        var first = await service.ListCompanyAsync(companyA, 1, default);
+        var second = await service.ListCompanyAsync(companyB, 1, default);
+        Assert.Equal(new ReviewTotals(1, 123, 1, 0, 0, 0), first.Totals);
+        Assert.Equal(first.Totals, second.Totals);
+        Assert.Equal(item.Id, Assert.Single(first.Files).Id);
+        Assert.False(first.Files[0].CanApprove);
+        Assert.NotEqual(item.Id, Assert.Single(second.Files).Id);
+        Assert.Empty((await service.ListCompanyAsync(companyA, 2, default)).Files);
+        Assert.Empty((await service.ListCompanyAsync(Guid.NewGuid(), 1, default)).Files);
+        Assert.Null(await service.CompanyPathAsync(companyB, item.Id, default));
+        Assert.NotNull(await service.CompanyPathAsync(companyA, item.Id, default));
         await transaction.RollbackAsync();
     }
 }

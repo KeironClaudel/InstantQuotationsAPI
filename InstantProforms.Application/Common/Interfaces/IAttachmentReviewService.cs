@@ -10,6 +10,9 @@ public sealed record ReviewPage(ReviewTotals Totals, IReadOnlyList<ReviewFile> F
 
 public interface IAttachmentReviewService
 {
+    Task<bool> IsActiveMemberAsync(Guid userId, Guid companyId, CancellationToken ct);
+    Task<ReviewPage> ListCompanyAsync(Guid companyId, int page, CancellationToken ct);
+    Task<string?> CompanyPathAsync(Guid companyId, Guid id, CancellationToken ct);
     Task<ReviewPage> ListAsync(int page, CancellationToken ct);
     Task ScanAsync(CancellationToken ct);
     Task<bool> DecideAsync(Guid id, string decision, Guid reviewer, CancellationToken ct);
