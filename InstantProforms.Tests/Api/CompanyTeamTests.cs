@@ -19,15 +19,26 @@ namespace InstantProforms.Tests.Api;
 public sealed class CompanyTeamTests
 {
     [Fact]
-    public void ManagementRequiresOwnerAndOnlyAcceptanceIsPublic()
+    public void ManagementRequiresOwnerOrAdminAndOnlyAcceptanceIsPublic()
     {
         var type = typeof(CompanyTeamController);
-        Assert.Equal("Owner", type.GetCustomAttribute<AuthorizeAttribute>()?.Roles);
+        Assert.Equal("Owner,Admin", type.GetCustomAttribute<AuthorizeAttribute>()?.Roles);
         var anonymous = Assert.Single(type.GetMethods(), m => m.IsDefined(typeof(AllowAnonymousAttribute)));
         Assert.Equal("Accept", anonymous.Name);
         foreach (var method in new[] { "Upsert", "ReplaceLogo" })
             Assert.Equal("Owner,Admin", typeof(CompanySettingsController).GetMethod(method)!
                 .GetCustomAttribute<AuthorizeAttribute>()?.Roles);
+    }
+
+    [Fact]
+    public async Task AdministratorsCannotChangeTheirOwnAccess()
+    {
+        var actor = Guid.NewGuid();
+        var company = Guid.NewGuid();
+        var account = Mock.Of<ICurrentUserService>(x => x.UserId == actor && x.CompanyId == company);
+        var controller = new CompanyTeamController(new Mock<ICompanyTeamService>(MockBehavior.Strict).Object, account);
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await controller.Change(actor, new(null, false), default));
+        Assert.IsType<Microsoft.AspNetCore.Mvc.ForbidResult>(await controller.Change(actor, new("Employee", null), default));
     }
 
     private sealed class LocalPostgresFact : FactAttribute
@@ -124,13 +135,39 @@ public sealed class CompanyTeamTests
         Assert.False(await SessionAccess.IsCurrentAsync(db, user.Id, other, "Admin", "0", default));
         var revised = await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
         Assert.True(await SessionAccess.IsCurrentAsync(db, user.Id, company, "Admin", SessionAccess.Version(revised.UpdatedAtUtc), default));
-        Assert.Equal(TeamResult.Missing, await service.InviteAsync(company, user.Id, "foreign@example.com", "Admin", default));
+        Assert.Equal(TeamResult.Missing, await service.InviteAsync(other, user.Id, "foreign@example.com", "Admin", default));
         Assert.Equal(TeamResult.Conflict, await service.InviteAsync(company, owner, email, "Admin", default));
         mail.Setup(x => x.SendAsync(company, "fail@example.com", It.IsAny<string>(), It.IsAny<string>(),
             null, null, default)).ThrowsAsync(new HttpRequestException());
         Assert.Equal(TeamResult.DeliveryFailed, await service.InviteAsync(company, owner, "fail@example.com", "Admin", default));
         Assert.Equal("fail@example.com", Assert.Single((await service.ListAsync(company, default)).Invitations).Email);
         Assert.Equal(2, await db.Users.CountAsync());
+
+        const string colleague = "colleague@example.com";
+        mail.Setup(x => x.SendAsync(company, colleague, It.IsAny<string>(), It.IsAny<string>(), null, null, default))
+            .Callback<Guid,string,string,string,string?,byte[]?,CancellationToken>(
+                (_,_,_,html,_,_,_) => messages.Add(html)).Returns(Task.CompletedTask);
+        Assert.Equal(TeamResult.Ok, await service.InviteAsync(company, user.Id, colleague, "Employee", default));
+        var pending = (await service.ListAsync(company, default)).Invitations.Single(i => i.Email == colleague);
+        Assert.Equal(TeamResult.Ok, await service.ResendAsync(company, user.Id, pending.Id, default));
+        Assert.Equal(TeamResult.Ok, await service.AcceptAsync(Token(), "Colleague", password, default));
+        var employee = await db.Users.AsNoTracking().SingleAsync(u => u.Email == colleague);
+        Assert.Equal(company, employee.CompanyId);
+        Assert.Equal(TeamResult.Missing, await service.InviteAsync(company, employee.Id, "other@example.com", "Admin", default));
+        Assert.Equal(TeamResult.Invalid, await service.InviteAsync(company, user.Id, "other@example.com", "Owner", default));
+        const string waiting = "waiting@example.com";
+        mail.Setup(x => x.SendAsync(company, waiting, It.IsAny<string>(), It.IsAny<string>(), null, null, default))
+            .Callback<Guid,string,string,string,string?,byte[]?,CancellationToken>(
+                (_,_,_,html,_,_,_) => messages.Add(html)).Returns(Task.CompletedTask);
+        Assert.Equal(TeamResult.Ok, await service.InviteAsync(company, user.Id, waiting, "Admin", default));
+        var stale = Token();
+        Assert.Equal(TeamResult.Ok, await service.ChangeAsync(company, user.Id, "Employee", null, default));
+        Assert.Equal(TeamResult.Invalid, await service.AcceptAsync(stale, "Pending", password, default));
+        Assert.Equal(TeamResult.Ok, await service.ChangeAsync(company, user.Id, "Admin", null, default));
+        Assert.Equal(TeamResult.Invalid, await service.AcceptAsync(stale, "Pending", password, default));
+        var resend = (await service.ListAsync(company, default)).Invitations.Single(i => i.Email == waiting);
+        Assert.Equal(TeamResult.Ok, await service.ResendAsync(company, owner, resend.Id, default));
+        Assert.Equal(TeamResult.Ok, await service.AcceptAsync(Token(), "Pending", password, default));
         await transaction.RollbackAsync();
     }
 }

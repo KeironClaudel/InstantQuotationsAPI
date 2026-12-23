@@ -31,24 +31,25 @@ public sealed class CompanyTeamService(AppDbContext db, IEmailService mail, IJwt
         return new(users, invites);
     }
 
-    public Task<TeamResult> InviteAsync(Guid company, Guid owner, string email, string role, CancellationToken ct)
+    public Task<TeamResult> InviteAsync(Guid company, Guid inviter, string email, string role, CancellationToken ct)
     {
         email = email.Trim().ToLowerInvariant();
         if (!Assignable(role) || email.Length > 200 || !MailAddress.TryCreate(email, out var address)
             || address.Address != email || email.Any(char.IsControl)) return Task.FromResult(TeamResult.Invalid);
-        return SendAsync(company, owner, null, email, role, ct);
+        return SendAsync(company, inviter, null, email, role, ct);
     }
 
-    public async Task<TeamResult> ResendAsync(Guid company, Guid owner, Guid id, CancellationToken ct)
+    public async Task<TeamResult> ResendAsync(Guid company, Guid inviter, Guid id, CancellationToken ct)
     {
         var invite = await Pending(company).SingleOrDefaultAsync(i => i.Id == id, ct);
-        return invite is null ? TeamResult.Missing : await SendAsync(company, owner, id, invite.Email, invite.Role, ct);
+        return invite is null ? TeamResult.Missing : await SendAsync(company, inviter, id, invite.Email, invite.Role, ct);
     }
 
-    private async Task<TeamResult> SendAsync(Guid company, Guid owner, Guid? id, string email, string role,
+    private async Task<TeamResult> SendAsync(Guid company, Guid inviter, Guid? id, string email, string role,
         CancellationToken ct)
     {
-        var name = await db.Users.Where(u => u.Id == owner && u.CompanyId == company && u.RoleId == RoleIds.Owner
+        var name = await db.Users.Where(u => u.Id == inviter && u.CompanyId == company
+            && (u.RoleId == RoleIds.Owner || u.RoleId == RoleIds.Admin)
             && u.IsActive && u.Role.IsActive && u.Company.IsActive).Select(u => u.Company.Name).SingleOrDefaultAsync(ct);
         if (name is null) return TeamResult.Missing;
         if (platform.IsPlatformAdmin(email) || await db.Users.AnyAsync(u => u.Email.Trim().ToLower() == email, ct))
@@ -61,13 +62,13 @@ public sealed class CompanyTeamService(AppDbContext db, IEmailService mail, IJwt
         var digest = hashes.ComputeHash(token);
         var affected = id is Guid existing
             ? await db.Database.ExecuteSqlAsync($"""
-                update company_team.invitations set token_hash={digest}, invited_by={owner},
+                update company_team.invitations set token_hash={digest}, invited_by={inviter},
                     expires_at=now()+interval '48 hours'
                 where id={existing} and company_id={company} and closed_at is null
                 """, ct)
             : await db.Database.ExecuteSqlAsync($"""
                 insert into company_team.invitations(company_id,invited_by,email,role_name,token_hash,expires_at)
-                values ({company},{owner},{email},{role},{digest},now()+interval '48 hours')
+                values ({company},{inviter},{email},{role},{digest},now()+interval '48 hours')
                 on conflict do nothing
                 """, ct);
         if (affected != 1) return TeamResult.Conflict;
@@ -124,11 +125,13 @@ public sealed class CompanyTeamService(AppDbContext db, IEmailService mail, IJwt
         var inserted = await db.Database.ExecuteSqlAsync($"""
             with accepted as (
                 update company_team.invitations i set closed_at=now(), token_hash=null
-                from public."Companies" c, public."Roles" r, public."Users" owner
+                from public."Companies" c, public."Roles" r, public."Users" inviter
                 where i.token_hash={digest} and i.closed_at is null and i.expires_at>now()
                     and c."Id"=i.company_id and c."IsActive"
-                    and owner."Id"=i.invited_by and owner."CompanyId"=c."Id"
-                    and owner."IsActive" and owner."RoleId"={RoleIds.Owner}
+                    and inviter."Id"=i.invited_by and inviter."CompanyId"=c."Id"
+                    and inviter."IsActive" and inviter."RoleId" in ({RoleIds.Owner},{RoleIds.Admin})
+                    and exists (select from public."Roles" source_role
+                        where source_role."Id"=inviter."RoleId" and source_role."IsActive")
                     and r."Name"=i.role_name and r."IsActive" and r."Id" in ({RoleIds.Admin},{RoleIds.Employee})
                 returning i.company_id, i.email, r."Id" as role_id
             )
@@ -155,6 +158,10 @@ public sealed class CompanyTeamService(AppDbContext db, IEmailService mail, IJwt
             ), revoked as (
                 update public."RefreshTokens" set "RevokedAtUtc"=now()
                 where "UserId" in (select "Id" from changed) and "RevokedAtUtc" is null
+            ), expired_invitations as (
+                update company_team.invitations set token_hash=null, expires_at=now()
+                where company_id={company} and invited_by in (select "Id" from changed) and closed_at is null
+                  and ({active}::boolean=false or {role}::text='Employee')
             ), invalidated as (
                 update public."PasswordResetTokens" set "UsedAtUtc"=now()
                 where "UserId" in (select "Id" from changed) and "UsedAtUtc" is null

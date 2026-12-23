@@ -12,8 +12,8 @@ public sealed record ReviewPage(ReviewTotals Totals, IReadOnlyList<ReviewFile> F
 public interface IAttachmentReviewService
 {
     Task<bool> IsActiveMemberAsync(Guid userId, Guid companyId, CancellationToken ct);
-    Task<bool> IsActiveOwnerAsync(Guid userId, Guid companyId, CancellationToken ct);
-    Task<ReviewPage> ListCompanyAsync(Guid companyId, bool isOwner, int page, CancellationToken ct);
+    Task<bool> CanApproveCompanyAsync(Guid userId, Guid companyId, CancellationToken ct);
+    Task<ReviewPage> ListCompanyAsync(Guid companyId, bool canApprove, int page, CancellationToken ct);
     Task<bool> ApproveCompanyAsync(Guid companyId, Guid id, Guid actor, CancellationToken ct);
     Task<string?> CompanyPathAsync(Guid companyId, Guid id, CancellationToken ct);
     Task<ReviewPage> ListAsync(int page, CancellationToken ct);

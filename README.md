@@ -249,7 +249,7 @@ Cada sección empieza en una página nueva al final del PDF. El título y la des
 
 #### Usuarios y permisos
 
-Desde **Configuración → Usuarios y permisos**, el propietario puede consultar los usuarios de su empresa, invitarlos, cambiar su rol y desactivar o reactivar sus cuentas. Los roles asignables son `Admin` y `Employee`. El administrador puede editar la empresa y su logo. El empleado trabaja con cotizaciones y clientes. Solo el propietario de la empresa configura sus credenciales de correo y gestiona el equipo. La administración de plataforma sigue siendo independiente.
+Desde **Configuración → Usuarios y permisos**, el propietario y los administradores pueden consultar los usuarios de su empresa, invitarlos, cambiar sus roles y desactivar o reactivar cuentas. Los roles asignables son `Admin` y `Employee`. El administrador puede editar la empresa y su logo. El empleado trabaja con cotizaciones y clientes. Solo el propietario de la empresa configura sus credenciales de correo. La administración de plataforma sigue siendo independiente.
 
 **Instalación**. Después de las migraciones de EF, aplica una vez `supabase/migrations/company_team.sql` como propietario de la base de datos. Se requiere acceso interno al esquema privado `company_team`. La tabla de invitaciones usa RLS sin políticas de acceso para clientes. El índice único de correo normalizado coincide con el inicio de sesión por correo. Comprueba que no haya correos duplicados entre empresas antes de aplicar la migración a otro entorno.
 
@@ -257,14 +257,14 @@ La invitación utiliza Resend de la empresa y el origen de `PasswordResetSetting
 
 - `GET /api/company/team` devuelve los miembros y las invitaciones abiertas de la empresa autenticada.
 - `POST /api/company/team/invitations` recibe `email` y `role`. Usa `POST /api/company/team/invitations/{id}/resend` para reenviar o `DELETE /api/company/team/invitations/{id}` para cancelar.
-- `PATCH /api/company/team/members/{id}` acepta un único campo, `role` o `isActive`. Cambiarlo invalida las sesiones y los enlaces de recuperación pendientes. No permite modificar al propietario.
+- `PATCH /api/company/team/members/{id}` acepta un único campo, `role` o `isActive`. Cambiarlo invalida las sesiones y los enlaces de recuperación pendientes. No permite modificar al propietario ni la cuenta propia. Al retirar el rol de administrador o desactivar la cuenta se invalidan sus invitaciones pendientes. El propietario u otro administrador pueden reenviarlas.
 - `POST /api/public/team/accept` recibe `token`, `fullName` y `password`. El correo, el rol y la empresa se obtienen de la invitación. El usuario inicia sesión después.
 
 La prueba `CompanyTeamTests` usa la misma base local desechable que las pruebas de adjuntos y simula el correo. No requiere credenciales de envío reales.
 
 #### Revisión y reintentos de adjuntos
 
-El propietario activo puede autorizar eliminaciones individuales mediante `POST /api/company/attachments/{id}/approve`. El campo `confirmId` debe coincidir con el identificador del caso. Se exige el rol Owner en la sesión y se vuelve a comprobar la propiedad de la empresa en la base de datos al registrar la decisión. Solo se admiten casos de esa empresa en revisión desde hace al menos siete días. La autorización queda asociada al usuario y la eliminación se encola para la tarea diaria. Conservar, reabrir y ejecutar el escaneo global requieren administración de plataforma.
+El propietario y los administradores activos pueden autorizar eliminaciones individuales de imágenes huérfanas mediante `POST /api/company/attachments/{id}/approve`. El campo `confirmId` debe coincidir con el identificador del caso. Se exige `Owner` o `Admin` en la sesión y se comprueban de nuevo el rol y la empresa en la base de datos al registrar la decisión. Solo se admiten casos de esa empresa en revisión desde hace al menos siete días. La autorización queda asociada al usuario y la eliminación se encola para la tarea diaria. Conservar, reabrir y ejecutar el escaneo global requieren administración de plataforma.
 
 Todos los miembros activos pueden consultar los archivos huérfanos de su propia empresa desde **Menú de cuenta → Archivos huérfanos**. La API comprueba la pertenencia y el estado de la cuenta y de la empresa en cada petición. El listado `GET /api/company/attachments?page=1` y sus totales se limitan a esa empresa. Los casos bloqueados o sin empresa identificable quedan reservados para la revisión global.
 

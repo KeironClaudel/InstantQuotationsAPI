@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace InstantProforms.Api.Controllers;
 
-[ApiController, Authorize(Roles = "Owner"), Route("api/company/team")]
+[ApiController, Authorize(Roles = "Owner,Admin"), Route("api/company/team")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class CompanyTeamController(ICompanyTeamService team, ICurrentUserService user) : ControllerBase
 {
@@ -19,13 +19,13 @@ public sealed class CompanyTeamController(ICompanyTeamService team, ICurrentUser
 
     [HttpPost("invitations"), EnableRateLimiting("auth-medium")]
     public async Task<IActionResult> Invite(InviteRequest body, CancellationToken ct) =>
-        user.CompanyId is Guid company && user.UserId is Guid owner
-            ? Result(await team.InviteAsync(company, owner, body.Email, body.Role, ct)) : Forbid();
+        user.CompanyId is Guid company && user.UserId is Guid inviter
+            ? Result(await team.InviteAsync(company, inviter, body.Email, body.Role, ct)) : Forbid();
 
     [HttpPost("invitations/{id:guid}/resend"), EnableRateLimiting("auth-medium")]
     public async Task<IActionResult> Resend(Guid id, CancellationToken ct) =>
-        user.CompanyId is Guid company && user.UserId is Guid owner
-            ? Result(await team.ResendAsync(company, owner, id, ct)) : Forbid();
+        user.CompanyId is Guid company && user.UserId is Guid inviter
+            ? Result(await team.ResendAsync(company, inviter, id, ct)) : Forbid();
 
     [HttpDelete("invitations/{id:guid}")]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken ct) =>
@@ -33,7 +33,7 @@ public sealed class CompanyTeamController(ICompanyTeamService team, ICurrentUser
 
     [HttpPatch("members/{id:guid}")]
     public async Task<IActionResult> Change(Guid id, ChangeRequest body, CancellationToken ct) =>
-        user.CompanyId is Guid company && user.UserId != id
+        user.CompanyId is Guid company && user.UserId is Guid actor && actor != id
             ? Result(await team.ChangeAsync(company, id, body.Role, body.IsActive, ct)) : Forbid();
 
     [AllowAnonymous, HttpPost("~/api/public/team/accept"), EnableRateLimiting("auth-medium")]

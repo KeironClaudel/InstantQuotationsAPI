@@ -16,9 +16,9 @@ public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReview
             where id={id} and company_id={companyId} and status in ('review','kept','pending')
             """).SingleOrDefaultAsync(ct);
 
-    public Task<bool> IsActiveOwnerAsync(Guid userId, Guid companyId, CancellationToken ct) =>
+    public Task<bool> CanApproveCompanyAsync(Guid userId, Guid companyId, CancellationToken ct) =>
         db.Users.AnyAsync(u => u.Id == userId && u.CompanyId == companyId && u.IsActive && u.Company.IsActive
-            && u.RoleId == RoleIds.Owner && u.Role.IsActive, ct);
+            && (u.RoleId == RoleIds.Owner || u.RoleId == RoleIds.Admin) && u.Role.IsActive, ct);
 
     // Lock the current membership for the duration of the decision. The existing function
     // also locks the case and rechecks references, version, status and the seven-day wait.
@@ -28,7 +28,7 @@ public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReview
                 select 1 from public."Users" u
                 join public."Companies" c on c."Id"=u."CompanyId"
                 join public."Roles" r on r."Id"=u."RoleId"
-                where u."Id"={actor} and c."Id"={companyId} and r."Id"={RoleIds.Owner}
+                where u."Id"={actor} and c."Id"={companyId} and r."Id" in ({RoleIds.Owner},{RoleIds.Admin})
                   and u."IsActive" and c."IsActive" and r."IsActive"
                 for share of u,c,r
             ) and exists (
@@ -37,8 +37,8 @@ public sealed class AttachmentReviewService(AppDbContext db) : IAttachmentReview
             ) then attachment_ops.decide({id},'approve',{actor}) else false end as "Value"
             """).SingleAsync(ct);
 
-    public Task<ReviewPage> ListCompanyAsync(Guid companyId, bool isOwner, int page, CancellationToken ct) =>
-        ListCoreAsync(companyId, false, isOwner, page, ct);
+    public Task<ReviewPage> ListCompanyAsync(Guid companyId, bool canApprove, int page, CancellationToken ct) =>
+        ListCoreAsync(companyId, false, canApprove, page, ct);
 
     public Task<ReviewPage> ListAsync(int page, CancellationToken ct) =>
         ListCoreAsync(Guid.Empty, true, true, page, ct);

@@ -23,19 +23,19 @@ public sealed class CompanyAttachmentReviewController(IAttachmentReviewService r
     {
         if (page < 1) return BadRequest();
         if (await MembershipAsync(ct) is not Guid company) return Forbid();
-        var owner = user.IsCompanyOwner && user.UserId is Guid actor &&
-            await review.IsActiveOwnerAsync(actor, company, ct);
-        return Ok(await review.ListCompanyAsync(company, owner, page, ct));
+        var canApprove = user.UserId is Guid actor &&
+            await review.CanApproveCompanyAsync(actor, company, ct);
+        return Ok(await review.ListCompanyAsync(company, canApprove, page, ct));
     }
 
     public sealed record Approval(Guid? ConfirmId);
 
-    [Authorize(Roles = "Owner")]
+    [Authorize(Roles = "Owner,Admin")]
     [HttpPost("{id:guid}/approve")]
     public async Task<IActionResult> Approve(Guid id, [FromBody] Approval request, CancellationToken ct)
     {
-        if (!user.IsCompanyOwner || user.UserId is not Guid actor || user.CompanyId is not Guid company ||
-            !await review.IsActiveOwnerAsync(actor, company, ct)) return Forbid();
+        if (user.UserId is not Guid actor || user.CompanyId is not Guid company ||
+            !await review.CanApproveCompanyAsync(actor, company, ct)) return Forbid();
         if (request.ConfirmId != id) return BadRequest();
         return await review.ApproveCompanyAsync(company, id, actor, ct) ? NoContent() : Conflict();
     }
