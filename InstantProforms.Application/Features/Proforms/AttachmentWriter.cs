@@ -104,72 +104,67 @@ public sealed class AttachmentWriter(IUnitOfWork db, ICurrentUserService user,
             section.KeepOriginalResolution = entry.KeepOriginalResolution;
         }
 
-        var uploaded = new List<string>();
         var retired = new List<StoredFile>();
-        try
+        for (var i = lockedCount; i < input.Count; i++)
         {
-            for (var i = lockedCount; i < input.Count; i++)
+            var item = input[i];
+            var attachment = item.Id is Guid id ? existing[id] : new ProformAttachment
             {
-                var item = input[i];
-                var attachment = item.Id is Guid id ? existing[id] : new ProformAttachment
+                ProformId = quote.Id, CreatedAtUtc = DateTime.UtcNow
+            };
+            attachment.SectionId = keys[i];
+            attachment.Section = sections[keys[i]];
+            attachment.SortOrder = i + 1;
+            // Keep the original columns readable during a rolling deployment.
+            attachment.Title = item.Title.Trim();
+            attachment.Description = item.Description?.Trim();
+            attachment.UpdatedAtUtc = DateTime.UtcNow;
+            if (images.TryGetValue(i, out var bytes))
+            {
+                var fileId = Guid.NewGuid();
+                var name = $"{fileId:N}" + (item.KeepOriginalResolution ? ".png" : ".jpg");
+                var path = $"{quote.CompanyId:N}/{quote.CreatedByUserId ?? user.UserId:N}/{quote.Id:N}/{name}";
+                await storage.SaveQuotationImageAsync(path, bytes, ct);
+                if (item.Id.HasValue) retired.Add(attachment.StoredFile);
+                var stored = new StoredFile
                 {
-                    ProformId = quote.Id, CreatedAtUtc = DateTime.UtcNow
+                    Id = fileId, CompanyId = quote.CompanyId, OriginalFileName = name, StoredFileName = name,
+                    RelativePath = path, SizeBytes = bytes.Length,
+                    ContentType = item.KeepOriginalResolution ? "image/png" : "image/jpeg",
+                    Purpose = "QuotationAttachment", CreatedAtUtc = DateTime.UtcNow
                 };
-                attachment.SectionId = keys[i];
-                attachment.Section = sections[keys[i]];
-                attachment.SortOrder = i + 1;
-                // Keep the original columns readable during a rolling deployment.
-                attachment.Title = item.Title.Trim();
-                attachment.Description = item.Description?.Trim();
-                attachment.UpdatedAtUtc = DateTime.UtcNow;
-                if (images.TryGetValue(i, out var bytes))
-                {
-                    var fileId = Guid.NewGuid();
-                    var name = $"{fileId:N}" + (item.KeepOriginalResolution ? ".png" : ".jpg");
-                    var path = $"{quote.CompanyId:N}/{quote.CreatedByUserId ?? user.UserId:N}/{quote.Id:N}/{name}";
-                    await storage.SaveQuotationImageAsync(path, bytes, ct);
-                    uploaded.Add(path);
-                    if (item.Id.HasValue) retired.Add(attachment.StoredFile);
-                    var stored = new StoredFile
-                    {
-                        Id = fileId, CompanyId = quote.CompanyId, OriginalFileName = name, StoredFileName = name,
-                        RelativePath = path, SizeBytes = bytes.Length,
-                        ContentType = item.KeepOriginalResolution ? "image/png" : "image/jpeg",
-                        Purpose = "QuotationAttachment", CreatedAtUtc = DateTime.UtcNow
-                    };
-                    await db.StoredFiles.AddAsync(stored, ct);
-                    attachment.StoredFile = stored;
-                    attachment.StoredFileId = fileId;
-                }
-                if (!item.Id.HasValue) quote.Attachments.Add(attachment);
+                await db.StoredFiles.AddAsync(stored, ct);
+                attachment.StoredFile = stored;
+                attachment.StoredFileId = fileId;
             }
-            foreach (var old in existing.Values.Where(a => !referenced.Contains(a.Id)))
-            {
-                retired.Add(old.StoredFile);
-                quote.Attachments.Remove(old);
-            }
-            foreach (var section in sections.Values.Where(s => !groups.ContainsKey(s.Id)))
-                quote.AttachmentSections.Remove(section);
-            foreach (var file in retired) file.IsActive = false;
-            await db.SaveChangesAsync(ct);
+            if (!item.Id.HasValue) quote.Attachments.Add(attachment);
         }
-        catch
+        foreach (var old in existing.Values.Where(a => !referenced.Contains(a.Id)))
         {
-            await CleanupAsync(uploaded);
-            throw;
+            retired.Add(old.StoredFile);
+            quote.Attachments.Remove(old);
         }
+        foreach (var section in sections.Values.Where(s => !groups.ContainsKey(s.Id)))
+            quote.AttachmentSections.Remove(section);
+        foreach (var file in retired) file.IsActive = false;
 
-        // Old files must still be usable if the optimistic concurrency check fails.
-        await CleanupAsync(retired.Select(f => f.RelativePath));
-    }
+        // A timeout can mean that the commit succeeded but the response was lost.
+        // Unmatched uploads are review-only. Never infer permission to delete from an exception.
+        await db.SaveChangesAsync(ct);
 
-    private async Task CleanupAsync(IEnumerable<string> paths)
-    {
+        // The same transaction registered retirements. Failed deletes remain in the durable queue.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        foreach (var path in paths)
+        foreach (var file in retired)
         {
-            try { await storage.DeleteQuotationImageAsync(path, timeout.Token); }
-            catch (Exception ex) { logger.LogWarning(ex, "Failed to remove private attachment {Path}", path); }
+            try
+            {
+                if (await db.StoredFiles.CanDeleteAttachmentAsync(file.Id, file.RelativePath, timeout.Token))
+                    await storage.DeleteQuotationImageAsync(file.RelativePath, timeout.Token);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Attachment removal deferred for {FileId}", file.Id);
+            }
         }
     }
 }

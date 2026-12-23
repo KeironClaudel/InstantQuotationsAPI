@@ -14,6 +14,9 @@ public interface IStoredFileRepository
     /// <param name="cancellationToken">The cancellation token.</param>
     Task AddAsync(StoredFile storedFile, CancellationToken cancellationToken);
 
+    /// <summary>Checks the committed retirement against the live private object and its references.</summary>
+    Task<bool> CanDeleteAttachmentAsync(Guid fileId, string path, CancellationToken cancellationToken);
+
     /// <summary>
     /// Gets a stored file by identifier.
     /// </summary>

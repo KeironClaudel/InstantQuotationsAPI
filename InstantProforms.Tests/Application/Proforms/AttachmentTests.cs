@@ -88,7 +88,7 @@ public sealed class AttachmentTests
     }
 
     [Fact]
-    public async Task FailedSave_CleansNewObjectButRetainsOriginal()
+    public async Task AmbiguousSaveFailureNeverDeletesTheUploadOrTheOriginal()
     {
         var user = new Mock<ICurrentUserService>();
         user.SetupGet(x => x.IsAuthenticated).Returns(true);
@@ -98,15 +98,40 @@ public sealed class AttachmentTests
         var quote = new Proform { CompanyId = _company, CreatedByUserId = _user, Attachments = [old] };
         var unit = new Mock<IUnitOfWork>();
         unit.SetupGet(x => x.StoredFiles).Returns(Mock.Of<IStoredFileRepository>());
-        unit.Setup(x => x.SaveChangesAsync(default)).ThrowsAsync(new DbUpdateConcurrencyException());
+        unit.Setup(x => x.SaveChangesAsync(default)).ThrowsAsync(new TimeoutException("commit result unknown"));
         var images = new Mock<IQuotationImageProcessor>();
         images.Setup(x => x.ProcessAsync(It.IsAny<IFormFile>(), default)).ReturnsAsync(new byte[] { 1 });
         var storage = new Mock<IFileStorageService>();
         var writer = new AttachmentWriter(unit.Object, user.Object, images.Object, storage.Object, NullLogger<AttachmentWriter>.Instance);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => writer.SaveAsync(quote,
+        await Assert.ThrowsAsync<TimeoutException>(() => writer.SaveAsync(quote,
             [new(old.Id, "replace", null, Upload([1], "random.jpg", "image/jpeg"))], default));
-        storage.Verify(x => x.DeleteQuotationImageAsync(It.Is<string>(s => s != "old"), It.IsAny<CancellationToken>()), Times.Once);
-        storage.Verify(x => x.DeleteQuotationImageAsync("old", It.IsAny<CancellationToken>()), Times.Never);
+        storage.Verify(x => x.DeleteQuotationImageAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteOnlyWithCommittedProofAndKeepSaveSuccessfulIfStorageFails(bool eligible)
+    {
+        var user = Mock.Of<ICurrentUserService>(u => u.UserId == _user && u.CompanyId == _company && u.IsAuthenticated);
+        var file = new StoredFile { Id = Guid.NewGuid(), RelativePath = "removed" };
+        var quote = new Proform { CompanyId = _company, CreatedByUserId = _user,
+            Attachments = [new ProformAttachment { StoredFile = file, Id = Guid.NewGuid() }] };
+        var unit = new Mock<IUnitOfWork>();
+        var storage = new Mock<IFileStorageService>();
+        var committed = false;
+        unit.Setup(x => x.SaveChangesAsync(default)).Callback(() => committed = true).ReturnsAsync(1);
+        unit.Setup(x => x.StoredFiles.CanDeleteAttachmentAsync(file.Id, file.RelativePath, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => committed && eligible);
+        storage.Setup(x => x.DeleteQuotationImageAsync(file.RelativePath, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new IOException());
+        var writer = new AttachmentWriter(unit.Object, user, Mock.Of<IQuotationImageProcessor>(), storage.Object,
+            NullLogger<AttachmentWriter>.Instance);
+        await writer.SaveAsync(quote, [], default);
+        Assert.False(file.IsActive);
+        Assert.Empty(quote.Attachments);
+        storage.Verify(x => x.DeleteQuotationImageAsync(file.RelativePath, It.IsAny<CancellationToken>()),
+            eligible ? Times.Once() : Times.Never());
     }
 
     [Theory]

@@ -247,6 +247,25 @@ Cada sección empieza en una página nueva al final del PDF. El título y la des
 2. Crea un bucket **privado** en Supabase Storage llamado `quotation-attachments` (configurable con `SupabaseStorage__AttachmentsBucketName`), separado del bucket de logos. Configura `image/jpeg` e `image/png` como formatos permitidos, con un límite de 10 MiB por objeto. Reserva las operaciones de almacenamiento para la API con la clave de servicio del servidor. Revisa que las políticas existentes no permitan acceso directo a clientes.
 3. Para activar el escaneo antivirus, configura `Attachments__ClamAvHost` y, si corresponde, `Attachments__ClamAvPort` (3310 por defecto) con un servicio ClamAV en una red privada de confianza. Si falta el host se omite el escaneo. Si está configurado y el servicio no responde, se rechaza la carga.
 
+#### Revisión y reintentos de adjuntos
+
+El administrador de plataforma accede desde **Menú de cuenta → Archivos huérfanos**. La API aplica `PlatformAdminOnly` a `GET /api/admin/attachments?page=1`, `POST /api/admin/attachments/scan` y `POST /api/admin/attachments/{id}/decision`. Se muestran metadatos de todas las empresas, sin enlaces a los archivos. Cada decisión registra el usuario y la fecha. Se admite `keep`, `reopen` o `approve` en `action`. Para autorizar el borrado también se exige el mismo UUID en `confirmId`. Un 409 requiere volver a consultar el caso.
+
+- Eliminar o reemplazar un adjunto registra la retirada en la transacción de la cotización. Tras confirmar la transacción, la API intenta eliminar el objeto de inmediato. Si queda en Storage se reintenta desde el séptimo día.
+- Una subida con guardado incierto se conserva. El escaneo ignora objetos de menos de 15 minutos. Un archivo sin solicitud de borrado requiere siete días desde su detección y aprobación manual explícita. Conservar permite reabrir la revisión más adelante.
+- El proceso valida el bucket privado, la ruta, el ID, la versión y las referencias, incluidos los logos. Los identificadores y rutas son de un solo uso. No sobrescribas objetos por fuera de la aplicación. La API de Storage elimina por ruta y no existe una transacción común con PostgreSQL.
+- El catálogo se lee en PostgreSQL. La eliminación física se hace exclusivamente mediante la API de Storage. La tarea diaria procesa hasta 10 objetos y deja al menos 20 horas entre intentos. Si el proyecto se pausa, la cola permanece para la próxima ejecución disponible.
+
+**Instalación en otro proyecto Supabase**
+
+1. Después de EF, ejecuta como propietario los scripts de `supabase/migrations` en este orden, primero `attachment_review.sql` y después `schedule_attachment_retries.sql`. La conexión interna de la API debe tener acceso al esquema privado `attachment_ops`. Estos scripts y la función usan el nombre fijo `quotation-attachments` en el mismo proyecto que la base de datos.
+2. Despliega `supabase/functions/attachment-retries` con verificación JWT activa. La función utiliza las variables integradas de Supabase y exige un ticket de un solo uso válido por tres minutos.
+3. Inserta una fila en `attachment_ops.config(project_url, anon_key)` con el origen HTTPS del proyecto sin barra final y su JWT público `anon`. Actualiza la fila al rotarlo. Nunca introduzcas una clave de servicio en esa tabla.
+4. Ejecuta `select attachment_ops.dispatch(true)`. Comprueba en `attachment_ops.runs` que la simulación acaba con `finished_at` y cero procesados. Consulta `net._http_response` por `request_id` si falla. La simulación comprueba el bucket sin eliminar archivos.
+5. Ejecuta `activate_attachment_retries.sql` dentro de las siguientes 24 horas. Comprueba en `cron.job` el trabajo `quotation-attachment-review` a las 08:00 GMT. Solo invoca la función cuando hay trabajo pendiente. Para suspenderlo usa `select cron.unschedule('quotation-attachment-review')`. Los casos se conservan.
+
+**Pruebas**. Ejecuta `node --test supabase/tests/worker.test.mjs` y `dotnet test`. En una base local vacía y desechable ejecuta `psql -v ON_ERROR_STOP=1 -f supabase/tests/attachment_review.sql`. Para incluir la prueba de EF con PostgreSQL configura `ATTACHMENT_TEST_LOCAL=1`, `PGPORT`, `PGUSER` y `PGPASSWORD` para la base `postgres` de localhost. Ambas pruebas SQL revierten sus cambios.
+
 ### Public Access
 
 - `GET /api/public/proforms/download?token={token}`

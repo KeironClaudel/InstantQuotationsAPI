@@ -26,6 +26,12 @@ public sealed class StoredFileRepository : IStoredFileRepository
         await _context.StoredFiles.AddAsync(storedFile, cancellationToken);
     }
 
+    public Task<bool> CanDeleteAttachmentAsync(Guid fileId, string path, CancellationToken cancellationToken) =>
+        _context.Database.SqlQuery<bool>($"""
+            select exists (select from attachment_ops.eligible
+                           where file_id={fileId} and object_path={path} and origin='quotation') as "Value"
+            """).SingleAsync(cancellationToken);
+
     /// <inheritdoc />
     public async Task<StoredFile?> GetByIdAsync(Guid id, CancellationToken cancellationToken)
     {
